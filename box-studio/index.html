@@ -2698,6 +2698,7 @@ function updateFold() {
   poseGroup.updateMatrixWorld(true);
   { const o = poseGroup.position; castPolys = pts.map((P) => P.map((p) => [p[0] + o.x, p[1] + o.y, p[2] + o.z])); castDirty = true; }
   blob.visible = !CAN_BLUR;   // 닿은 곳 그림자는 drawContactShadow가 그린다. 흐리기를 못 쓰는 브라우저에서만 네모 그림자
+  multiFollow();
   if (!CAN_BLUR) { const fr = footRect(castPolys, Math.hypot(wb.ref.hi[0] - wb.ref.lo[0], wb.ref.hi[1] - wb.ref.lo[1], wb.ref.hi[2] - wb.ref.lo[2]) * 0.035); blob.position.x = fr.cx; blob.position.z = fr.cz; blob.rotation.z = Math.atan2(-fr.uz, fr.ux); blob.scale.set(Math.max(fr.min, fr.w) * 1.42, Math.max(fr.min, fr.h) * 1.42, 1); }   // 상자를 돌리면 그림자도 같이 돈다
   dirty = true;
 }
@@ -3154,6 +3155,55 @@ function initLabel3D() {
    상자를 한 번 누르면 상자 전체가 선택된다 (주황 테두리). 그 상태에서 면이나 접는 선을 누르면 전개도의 그 면·선이 선택되고,
    끌면 상자가 바닥 위에서 움직인다. 빈 곳을 누르거나 Esc를 누르면 풀린다. 끌기만 하면(선택 전) 전처럼 화면이 돈다 */
 let boxSel = false, axisLock = null;   // axisLock = 고정한 축 ('x' | 'y' | 'z'): 오른쪽 버튼으로는 그 축으로만 돌고, 왼쪽 버튼으로는 그 축 방향으로만 옮겨진다
+/* 여러 상자 함께 고르기 (Shift + 누르기): 둘 이상 고르면 함께 옮기고 돌리기만 한다.
+   지금 상자(boxCur)가 앞장서고, 나머지는 앞장선 상자가 옮겨지거나 돌아간 만큼 따라간다 (도는 것은 저마다 제 가운데를 중심으로) */
+let multi = new Set(), multiRef = null, multiHold = 0; const multiBase = new Map();
+const multiOn = () => boxSel && multi.size > 1;
+const multiOthers = () => (multiOn() ? [...multi].filter((b) => b !== boxCur && boxes.includes(b)) : []);
+const multiSt = (b) => ({ pose: [b.pose.base.x, b.pose.base.y, b.pose.base.z, b.pose.base.w, b.pose.rx, b.pose.ry, b.pose.rz].map((v) => +v.toFixed(5)), pos: [+b.S.pos.x.toFixed(4), +b.S.pos.z.toFixed(4), +(b.S.pos.y || 0).toFixed(4)] });
+function multiRebase() { multiBase.clear(); for (const b of multiOthers()) multiBase.set(b.id, multiSt(b)); multiRef = multiOn() ? { q: poseQuat(), x: S.pos.x, y: S.pos.y || 0, z: S.pos.z } : null; }   // 지금 모습을 기준으로 삼는다 (되돌리기 한 걸음의 시작)
+function multiDiff() { const out = []; for (const b of multiOthers()) { const a = multiBase.get(b.id), c = multiSt(b); if (a && JSON.stringify(a) !== JSON.stringify(c)) out.push({ id: b.id, from: a, to: c }); } return out; }
+function boxWith(b, fn) { // 다른 상자를 잠깐 '지금 상자'로 삼아 fn을 돌린다 (패널 · 선택 · 되돌리기 기록은 건드리지 않는다)
+  if (b === boxCur) { fn(); return; } const cur = boxCur, tm = hist.timer; hist.timer = 0; multiHold++;
+  try { boxStash(); boxLoad(b); fn(); } finally { boxStash(); boxLoad(cur); multiHold--; hist.timer = tm; }
+}
+function boxPut(b, st) { boxWith(b, () => { pose.base.set(st.pose[0], st.pose[1], st.pose[2], st.pose[3]); pose.rx = st.pose[4]; pose.ry = st.pose[5]; pose.rz = st.pose[6]; S.pos = { x: st.pos[0], z: st.pos[1], y: st.pos[2] || 0 }; updateFold(); }); }
+function multiFollow() {
+  if (!multiOn() || multiHold || hist.applying || hist.busy) return; if (!multiRef) { multiRebase(); return; }
+  const q = poseQuat(), R = q.clone().multiply(multiRef.q.clone().invert()), dx = S.pos.x - multiRef.x, dy = (S.pos.y || 0) - multiRef.y, dz = S.pos.z - multiRef.z;
+  const turned = Math.abs(R.w) < 1 - 1e-10, moved = Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 1e-9; if (!turned && !moved) return;
+  for (const b of multiOthers()) {
+    const p = b.S.pos, np = { ...p, x: p.x + dx, z: p.z + dz, y: Math.max(0, (p.y || 0) + dy) };
+    if (turned) boxWith(b, () => { pose.base.copy(R.clone().multiply(poseQuat())).normalize(); pose.rx = pose.ry = pose.rz = 0; S.pos = np; updateFold(); });   // 같은 만큼 돌린다: 자리는 그대로이므로 제 가운데를 중심으로 돈다
+    else { const g = b.g.poseGroup, ey = np.y - (p.y || 0); g.position.x += dx; g.position.y += ey; g.position.z += dz; g.updateMatrixWorld(true); b.v.castPolys = (b.v.castPolys || []).map((Q) => Q.map((v) => [v[0] + dx, v[1] + ey, v[2] + dz])); b.S.pos = np; }   // 옮기기만: 통째로 민다
+  }
+  multiRef = { q, x: S.pos.x, y: S.pos.y || 0, z: S.pos.z }; castDirty = true; dirty = true;
+}
+function boxPickAny(cx, cy) { const h0 = boxAt(cx, cy), ob = otherBoxAt(cx, cy); return ob && (!h0 || ob.dist < h0.dist) ? ob.box : h0 ? boxCur : null; }   // 화면의 한 점에서 가장 앞에 있는 상자
+function multiSet(set) { // 함께 고른 상자들을 정한다. 하나만 남으면 보통의 '상자 하나 고르기'로 돌아간다
+  const list = [...set].filter((b) => boxes.includes(b) && !boxState(b).off);
+  if (list.length < 2) { multi = new Set(); const only = list[0]; if (only && only !== boxCur) { if (boxUse(only)) setBoxSel(true); } multiRebase(); updateBoxGizmo(); renderBoxTiles(); dirty = true; return; }
+  if (!list.includes(boxCur)) { if (!boxUse(list[0])) return; setBoxSel(true); }
+  multi = new Set(list); if (S.sel) select(null); if (labelSel) { labelSel = false; updateLabelGizmo(); renderLabelTiles(); } poseMenuHide();
+  multiRebase(); updateBoxGizmo(); renderBoxTiles(); dirty = true;
+}
+function multiToggle(b) { // Shift + 누르기: 그 상자를 함께 고르거나, 이미 골랐으면 뺀다
+  if (!b || seqUI.open || !$('busy').hidden || hist.busy || hist.applying || $('stage').classList.contains('picking')) return;
+  if (!boxSel) { if (boxUse(b)) setBoxSel(true); return; }
+  const set = multiOn() ? new Set(multi) : new Set([boxCur]);
+  if (set.has(b)) { if (set.size < 2) return; set.delete(b); } else set.add(b);
+  multiSet(set);
+}
+function hullD(polys, r, sr) { // 화면에 비친 꼭짓점들의 볼록 껍질을 조금 띄워 그린 윤곽 (함께 고른 다른 상자들의 테두리)
+  const v = new THREE.Vector3(), P = [];
+  for (const poly of polys) for (const p of poly) { v.set(p[0], p[1], p[2]).project(camera); if (v.z > 1) continue; P.push([(v.x * 0.5 + 0.5) * r.width + r.left - sr.left, (-v.y * 0.5 + 0.5) * r.height + r.top - sr.top]); }
+  if (P.length < 3) return ''; P.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const q of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = P.length - 1; i >= 0; i--) { const q = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  const hull = lo.slice(0, -1).concat(up.slice(0, -1)); let cx = 0, cy = 0; for (const q of hull) { cx += q[0]; cy += q[1]; } cx /= hull.length; cy /= hull.length;
+  return hull.map((q, i) => { const dx = q[0] - cx, dy = q[1] - cy, l = Math.hypot(dx, dy) || 1; return (i ? 'L' : 'M') + (q[0] + (dx / l) * 5).toFixed(1) + ' ' + (q[1] + (dy / l) * 5).toFixed(1); }).join('') + 'Z';
+}
 function setAxisLock(k) { axisLock = k; for (const g of document.querySelectorAll('#gizmo-svg g[data-ax]')) g.classList.toggle('lock', g.dataset.ax === k); const n = $('gizmo-lock'); n.hidden = !k; if (k) { n.textContent = k.toUpperCase() + '축'; n.dataset.ax = k; } }
 let axPolys = [], axPolySrc = null, axSig = '';
 const axRay = new THREE.Raycaster();
@@ -3216,8 +3266,9 @@ function updateAxisGuide() { // 축을 고정한 동안: 고른 것(상자 또�
 }
 function updateBoxGizmo() {
   if (!boxSel && !pivSel && axisLock) setAxisLock(null);
+  if (!boxSel && multi.size) { multi = new Set(); multiRef = null; multiBase.clear(); renderBoxTiles(); }   // 선택이 풀리면 함께 고른 것도 풀린다
   const bg = $('box-gizmo'), lit = !$('pop-light').hidden || !$('pop-reflector').hidden;   // 조명·반사판 창이 열려 있으면 상자는 골라지기만 하고 옵션 창은 뜨지 않는다
-  $('box-pop').hidden = !boxSel || lit; $('hud-b').style.left = boxSel && !lit && $('stage').clientWidth > 900 ? '326px' : '';   // 상자 옵션 창이 떠 있으면 접는 막대는 그 오른쪽 공간의 가운데로
+  $('box-pop').hidden = !boxSel || lit || multiOn(); $('hud-b').style.left = boxSel && !lit && !multiOn() && $('stage').clientWidth > 900 ? '326px' : '';   // 여럿을 함께 골랐을 때도 옵션 창은 뜨지 않는다 (옮기고 돌리기만)   // 상자 옵션 창이 떠 있으면 접는 막대는 그 오른쪽 공간의 가운데로
   const lh = $('box-lift'); syncLift();
   if (!boxSel || !castPolys.length) { bg.style.display = 'none'; lh.hidden = true; return; }
   const r = renderer.domElement.getBoundingClientRect(), sr = $('stage').getBoundingClientRect(), v = new THREE.Vector3(), P = [];
@@ -3229,16 +3280,30 @@ function updateBoxGizmo() {
   for (let i = P.length - 1; i >= 0; i--) { const q = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
   const hull = lo.slice(0, -1).concat(up.slice(0, -1)); let cx = 0, cy = 0; for (const q of hull) { cx += q[0]; cy += q[1]; } cx /= hull.length; cy /= hull.length;
   const d = hull.map((q, i) => { const dx = q[0] - cx, dy = q[1] - cy, l = Math.hypot(dx, dy) || 1; return (i ? 'L' : 'M') + (q[0] + (dx / l) * 5).toFixed(1) + ' ' + (q[1] + (dy / l) * 5).toFixed(1); }).join('') + 'Z';   // 상자에서 조금 띄워서
-  bg.firstElementChild.setAttribute('d', d); bg.style.display = '';
+  bg.firstElementChild.setAttribute('d', d + multiOthers().map((b) => hullD(b.v.castPolys || [], r, sr)).join('')); bg.style.display = '';
   { let x0 = Infinity, x1 = -Infinity, y0 = Infinity; for (const q of hull) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; }   // 위아래로 옮기는 손잡이: 윤곽의 위쪽 가운데
     lh.hidden = seqUI.open || !!S.sel; lh.style.left = ((x0 + x1) / 2).toFixed(1) + 'px'; lh.style.top = Math.max(78, y0 - 24).toFixed(1) + 'px'; }   // 위쪽 줄(크기 표시)에 가려지지 않게
 }
 /* 상자를 위아래로: 바닥에서 띄운 높이 S.pos.y (world 단위, 1 = 100mm). 가장 낮은 점이 그 높이에 오고, 바닥 아래로는 내려가지 않는다 */
 const LIFT_MAX = 30;
-function liftSnaps() { const T = [0]; for (const b of boxes) { if (b === boxCur) continue; let top = 0; for (const P of b.v.castPolys || []) for (const p of P) if (p[1] > top) top = p[1]; if (top > 1e-4) T.push(top); } return T; }   // 달라붙을 높이: 바닥, 다른 상자들의 윗면
+function liftSnaps() { // 달라붙을 높이: 바닥, 다른 상자들의 맨 위, 그리고 그 상자들의 평평한 면(걸이 날개 아래의 몸통 윗면처럼 맨 위보다 낮은 면에도 앉힐 수 있게)
+  const T = [0];
+  for (const b of boxes) {
+    if (b === boxCur || (multiOn() && multi.has(b))) continue; let top = 0; const L = [], Y = [];
+    for (const P of b.v.castPolys || []) { let lo = Infinity, hi = -Infinity, a = 0;
+      for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; a += p[0] * q[2] - q[0] * p[2]; Y.push(p[1]); }
+      if (hi > top) top = hi; if (hi - lo < 0.006 && Math.abs(a) / 2 > 0.004) L.push(hi);   // 누운 면: 높이 차 0.6mm 안쪽, 넓이 0.4cm² 이상
+    }
+    for (let i = 0; i < L.length; i++) { const y = L[i]; let m = y; for (const v of Y) if (v > m && v - y < 0.012) m = v; L[i] = m; }   // 그 면 바로 위(종이 두께 안쪽)에 걸친 모서리가 있으면 그 높이로: 맨 위에 붙을 때와 같은 기준
+    if (top > 1e-4) L.push(top); L.sort((x, y) => y - x);
+    let last = Infinity; for (const y of L) { if (y <= 1e-4 || last - y < 0.012) continue; T.push(y); last = y; }   // 종이 두께만큼만 다른 면들은 가장 높은 것 하나로 친다
+  }
+  return T;
+}
 function setLift(y, snap) { // snap: 달라붙는 거리 (world 단위). 달라붙었으면 그 높이를, 아니면 null을 돌려준다
-  y = Math.max(0, Math.min(LIFT_MAX, y || 0)); let hit = null;
-  if (snap) for (const t of liftSnaps()) if (Math.abs(y - t) <= snap && (hit == null || Math.abs(y - t) < Math.abs(y - hit))) hit = t;
+  const low = multiOthers().reduce((m, b) => Math.max(m, (S.pos.y || 0) - (b.S.pos.y || 0)), 0);   // 함께 고른 상자 가운데 가장 낮은 것이 바닥에 닿는 높이까지만 내려간다
+  y = Math.max(low, Math.min(LIFT_MAX, y || 0)); let hit = null;
+  if (snap) for (const t of liftSnaps()) if (t >= low - 1e-9 && Math.abs(y - t) <= snap && (hit == null || Math.abs(y - t) < Math.abs(y - hit))) hit = t;
   if (hit != null) y = hit;
   S.pos = { ...S.pos, y }; updateFold(); updateBoxGizmo(); return hit;
 }
@@ -3344,9 +3409,10 @@ function initBox3D() {
   canvas.addEventListener('pointerdown', (e) => {
     tap = drag = null; if (skip(e)) return;
     const h0 = boxAt(e.clientX, e.clientY), ob = otherBoxAt(e.clientX, e.clientY), h = ob && (!h0 || ob.dist < h0.dist) ? null : h0;   // 다른 상자가 더 앞에 있으면 그 상자를 누른 것이다
-    if (!boxSel || !h || seqUI.open) { tap = { x: e.clientX, y: e.clientY, h, ob: h ? null : ob }; return; }   // 아직 고르지 않았거나 빈 곳: 화면 돌리기는 그대로 두고, 손을 뗄 때 '눌렀는지'만 본다
+    const mh = !h && ob && multiOn() && multi.has(ob.box) ? { point: pickRay.ray.at(ob.dist, new THREE.Vector3()), box: ob.box } : null;   // 함께 고른 다른 상자를 잡았다
+    if (!boxSel || !(h || mh) || seqUI.open) { tap = { x: e.clientX, y: e.clientY, h, ob: h ? null : ob }; return; }   // 아직 고르지 않았거나 빈 곳: 화면 돌리기는 그대로 두고, 손을 뗄 때 '눌렀는지'만 본다
     e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, h, moved: false, plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -h.point.y), p0: h.point, pos0: { ...S.pos }, lift: e.altKey || axisLock === 'y' ? liftGrab(e, h.point) : null };   // Alt를 누르거나 Y축을 고정하고 끌면 위아래로
+    const g = h || mh; drag = { id: e.pointerId, x: e.clientX, y: e.clientY, h: g, moved: false, plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -g.point.y), p0: g.point, pos0: { ...S.pos }, lift: e.altKey || axisLock === 'y' ? liftGrab(e, g.point) : null };   // Alt를 누르거나 Y축을 고정하고 끌면 위아래로
   }, true);
   canvas.addEventListener('pointermove', (e) => {
     if (!drag) return;
@@ -3363,7 +3429,7 @@ function initBox3D() {
   const end = (e) => {
     if (drag) {
       const d = drag; drag = null; try { canvas.releasePointerCapture(d.id); } catch (_) { /* 이미 풀림 */ } canvas.style.cursor = ''; $('box-lift-out').textContent = '';
-      if (!d.moved && e.type === 'pointerup') { const part = pickPart(d.h), same = S.sel && S.sel.type === part.type && S.sel.id === part.id; if (!same) select(part); }
+      if (!d.moved && e.type === 'pointerup') { if (multiOn()) multiSet(new Set([d.h.box || boxCur])); else { const part = pickPart(d.h), same = S.sel && S.sel.type === part.type && S.sel.id === part.id; if (!same) select(part); } }   // 여럿을 고른 채 그냥 누르면 그 상자 하나만 고른다
       updateBoxGizmo(); placeSelPop(); return;
     }
     if (!tap || e.type !== 'pointerup') { tap = null; return; }
@@ -3400,7 +3466,7 @@ function histInputs() {
 }
 function histSnap() {
   return {
-    box: boxCur.id,
+    box: boxCur.id, ...((m) => (m.length ? { multi: m } : {}))(multiDiff()),   // 함께 고른 다른 상자들이 이 걸음에서 옮겨지거나 돌아간 것
     pose: [pose.base.x, pose.base.y, pose.base.z, pose.base.w, pose.rx, pose.ry, pose.rz].map((v) => +v.toFixed(5)), pos: [+S.pos.x.toFixed(4), +S.pos.z.toFixed(4), +(S.pos.y || 0).toFixed(4)], seq: [S.seq.on, S.seq.steps],
     over: [...S.over], dir: [...S.dir], bulge: [...S.bulge].map(([k, v]) => [k, { ...v }]),
     edits: S.edits.map((o) => ({ ...o })), adds: S.adds.map((o) => ({ ...o })), moves: S.moves.map((o) => ({ ...o })), flip: !!S.flip, inMirror: !!S.inMirror, outMirror: !!S.outMirror,
@@ -3410,13 +3476,13 @@ function histSnap() {
     inputs: histInputs(),
   };
 }
-const histKey = (h) => JSON.stringify({ ...h, imgs: (h.imgs || []).map(({ o, ...v }) => [o.id, v]), labels: h.labels.map((o) => [o.id, o.x, o.y, o.anchor, o.rot, o.scale, o.lift, !!o.off]), li: h.labels.length ? 0 : -1 });   // 어느 라벨을 골랐는지는 변화로 치지 않는다
+const histKey = (h) => JSON.stringify({ ...h, multi: undefined, imgs: (h.imgs || []).map(({ o, ...v }) => [o.id, v]), labels: h.labels.map((o) => [o.id, o.x, o.y, o.anchor, o.rot, o.scale, o.lift, !!o.off]), li: h.labels.length ? 0 : -1 });   // 어느 라벨을 골랐는지는 변화로 치지 않는다
 function histCommit() {
   hist.timer = 0; if (hist.applying || hist.busy || !S.struct) return;
   const h = histSnap(), k = histKey(h);
   if (hist.at >= 0 && hist.list[hist.at].k === k) return;
   for (let i = hist.at; i >= 0; i--) if (hist.list[i].h.box === h.box) { if (hist.list[i].k === k) return; break; }   // 상자만 바꿔 골랐을 뿐 달라진 것이 없으면 기록하지 않는다
-  hist.list.length = hist.at + 1; hist.list.push({ h, k }); if (hist.list.length > 120) hist.list.shift(); hist.at = hist.list.length - 1; limboSweep(); syncUndoBtn();
+  hist.list.length = hist.at + 1; hist.list.push({ h, k }); if (hist.list.length > 120) hist.list.shift(); hist.at = hist.list.length - 1; limboSweep(); syncUndoBtn(); multiRebase();
 }
 function syncUndoBtn() { $('edit-undo').disabled = hist.at <= 0; }   // 되돌릴 것이 없으면 전개도 위의 되돌리기 버튼을 끈다
 function histPush(extra) { // 상자를 놓거나 치운 걸음을 기록한다. extra.op = 'add': 이 걸음에서 지금 상자가 생겼다 · extra.gone = 치운 상자의 번호
@@ -3479,10 +3545,11 @@ async function histGo(d) { // d = -1 되돌리기, +1 다시 하기
       let src = null; if (d > 0) src = hist.list[to]; else for (let i = to; i >= 0; i--) if (hist.list[i].h.box === bid) { src = hist.list[i]; break; }
       if (b && src) { boxUse(b, true); await histApply(src.h, hs); } else await histApply(null, hs);
       hist.at = to; if (b && src === hist.list[to] && src.h.op !== 'add' && src.h.gone == null) hist.list[to].k = histKey(histSnap());
+      if (e.multi) for (const m of e.multi) { const ob = boxes.find((x) => x.id === m.id); if (ob && ob !== boxCur) boxPut(ob, d < 0 ? m.from : m.to); }   // 함께 움직였던 상자들도 그 걸음의 앞 · 뒤 모습으로
     }
   }
   catch (err) { console.error(err); }
-  finally { hist.busy = false; syncUndoBtn(); }
+  finally { hist.busy = false; syncUndoBtn(); multiRebase(); updateBoxGizmo(); castDirty = true; dirty = true; }
 }
 for (const ev of ['pointerup', 'keyup', 'change']) window.addEventListener(ev, histSoon, true);
 window.addEventListener('keydown', (e) => {
@@ -3704,6 +3771,7 @@ function hingeOfChain(ci) { // 전개도의 이 줄이 접는 선이면 그 접�
   return null;
 }
 function select(sel) { // 3D 화면이나 단축 버튼에서 면·접는 선을 고른다. 전개도에서도 같은 것이 골라진다
+  if (sel && multiOn()) multiSet(new Set([boxCur]));   // 면 · 선을 고르면 상자 하나만 고른 것으로 돌아간다
   S.sel = sel; imgSel = -1; updateHighlight();
   renderMap(sel && sel.type === 'hinge' ? hingeKeys(sel.id) : new Set());
 }
@@ -4744,7 +4812,7 @@ function renderBoxTiles() { // 왼쪽의 인쇄 데이터 올리기 칸: 상자�
   const grid = el('div', { class: 'tiles' });
   for (const b of boxes) {
     const st = boxState(b), name = st.example ? sampleName(st.sample) : (st.fileName || '상자');
-    const t = el('div', { class: 'tile' + (b === boxCur && panelShown ? ' on' : '') + (st.off ? ' off' : ''), role: 'button', tabindex: '0', title: name }), th = boxThumb(b); if (th) t.style.backgroundImage = `url(${th})`;
+    const t = el('div', { class: 'tile' + ((b === boxCur && panelShown) || (multiOn() && multi.has(b)) ? ' on' : '') + (st.off ? ' off' : ''), role: 'button', tabindex: '0', title: name }), th = boxThumb(b); if (th) t.style.backgroundImage = `url(${th})`;
     const eye = el('button', { type: 'button', class: 'eye', 'aria-label': name + (st.off ? ' 보이기' : ' 숨기기'), title: st.off ? '보이기' : '숨기기' }); eye.innerHTML = st.off ? EYE_OFF_SVG : EYE_SVG;
     eye.addEventListener('click', (e) => { e.stopPropagation(); setBoxOff(b, !boxState(b).off); });
     const x = el('button', { type: 'button', class: 'del', 'aria-label': name + ' 지우기', text: '×' });
@@ -5523,7 +5591,7 @@ window.addEventListener('keydown', (e) => { // Delete: 고른 라벨, 없으면 
   const t = e.target; if (t && t.tagName && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
   if (editFocus || editJoin || seqUI.open || !$('pie').hidden || $('stage').classList.contains('picking') || !$('busy').hidden || hist.busy) return;   // 왼쪽 패널을 만지던 중이면 상자를 지우지 않는다
   if (labelSel && S.label) { e.preventDefault(); const nm = S.label.name; removeLabel(S.li); applyLabel(); say(`"${nm}" 라벨을 지웠습니다 · Ctrl+Z로 되돌리기`); return; }
-  if (!boxSel || S.sel) return;   // 면 · 접는 선을 고른 채로는 지우지 않는다
+  if (!boxSel || S.sel || multiOn()) return;   // 면 · 접는 선을 고른 채로는 지우지 않는다. 여럿을 함께 골랐을 때도 (옮기고 돌리기만)
   if (boxes.length === 1 && S.example && (S.sample || 'basic') === 'basic') return;   // 하나 남은 기본 예시 상자는 그대로 둔다
   e.preventDefault(); boxRemove(boxCur); say('상자를 지웠습니다 · Ctrl+Z로 되돌리기');
 });
@@ -5783,17 +5851,18 @@ for (const k of ['light', 'reflector', 'bg']) { // 화면 안 도구 막대로 �
     if (e.button !== 0 || pieOpen) return;
     if (e.shiftKey && !panKey && S.struct && S.struct.faces.length) {
       e.stopImmediatePropagation(); e.preventDefault(); canvas.setPointerCapture(e.pointerId);
-      turn = { x: e.clientX, ry: pose.ry, id: e.pointerId }; canvas.style.cursor = 'ew-resize'; return;
+      turn = { x: e.clientX, y: e.clientY, ry: pose.ry, id: e.pointerId, moved: false }; return;
     }
     tap = panKey ? null : { x: e.clientX, y: e.clientY };
   }, true);
   canvas.addEventListener('pointermove', (e) => {
     if (!turn) return;
+    if (!turn.moved) { if (Math.hypot(e.clientX - turn.x, e.clientY - turn.y) < 4) return; turn.moved = true; canvas.style.cursor = 'ew-resize'; }   // 조금 움직인 것은 누르기로 본다 (Shift + 누르기 = 함께 고르기)
     let v = turn.ry + (e.clientX - turn.x) * 0.5; v = ((v + 180) % 360 + 360) % 360 - 180;   // 화면 2px에 1°
     pose.ry = Math.round(v); syncPoseUI(); updateFold();
   });
   const endTurn = (e) => {
-    if (turn) { try { canvas.releasePointerCapture(turn.id); } catch (_) { /* 이미 풀림 */ } turn = null; canvas.style.cursor = ''; return; }
+    if (turn) { const t = turn; try { canvas.releasePointerCapture(t.id); } catch (_) { /* 이미 풀림 */ } turn = null; canvas.style.cursor = ''; if (!t.moved && e.type === 'pointerup') multiToggle(boxPickAny(e.clientX, e.clientY)); return; }
     if (tap && e.type === 'pointerup' && !panKey && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 5 && S.sel) select(null);
     tap = null;
   };
@@ -5914,7 +5983,7 @@ $('export').addEventListener('click', (e) => { if (e.isTrusted) keyFlash([[['Ctr
 $('edit-undo').addEventListener('click', (e) => { if (e.isTrusted) keyFlash([[['Ctrl', 'Z'], '되돌리기'], [['Ctrl', 'Shift', 'Z'], '다시 하기']]); });
 
 resize(); applyBg(); setEmboss(); syncInsideUI(); applyInside(); syncEdgeUI(); buildEnv(); syncLights(); renderLightUI('light'); renderLightUI('reflector'); loadExample(); tick();
-window.__app = { useSample, samples: SAMPLES.map((x) => x.id), keyGuide: () => ({ on: kgOn, list: kgList.map((it) => it.keys.join('+') + '=' + it.text), down: [...kgDown] }), editState: () => ({ sel: [...editSel], img: imgSel, focus: editFocus, join: editJoin, view: editView && { ...editView }, chains: editChains.map((c, i) => ({ kind: c.kind, n: c.ids.length, hinge: hingeOfChain(i) })) }), select, gizHits: (x, y) => { const r = canvas.getBoundingClientRect(); pickRay.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera); return JSON.stringify(pickRay.intersectObjects(gizmoGroup.children.filter((o) => o.userData && o.userData.kind), false).map((h) => [h.object.userData.kind, h.object.userData.idx, +h.distance.toFixed(3)])); }, gizmoShown: () => gizmoGroup.visible, pivot: () => S.pivot, pivSel: () => pivSel, pivScreen: () => { const p = pivotOf().project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, reflDist: (i) => distOf(S.reflectors[i]), reflScreen: (i) => { const L = S.reflectors[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, lightDist: (i) => distOf(S.lights[i]), lens: () => ({ flat: lensFlat, fov: camera.fov, near: camera.near, far: camera.far, d: camera.position.distanceTo(controls.target), r: fitInfo.r, min: controls.minDistance, max: controls.maxDistance }), setLens, lightScreen: (i) => { const L = S.lights[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, limbo, sceneBoxes: () => scene.children.filter((o) => o.isGroup && o.children.some((c) => c.isGroup && Math.abs(c.scale.x - UNIT) < 1e-9)).length, boxDuplicate, poseQ: () => poseGroup.quaternion.toArray(), modelN: () => model.children.length, boxes, castNow: () => castPolys, updateFold, boxCur: () => boxCur, project: (c) => { const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3(c[0], c[1], c[2]).project(camera); return [(v.x * 0.5 + 0.5) * r.width + r.left, (-v.y * 0.5 + 0.5) * r.height + r.top]; }, boxUse, boxRemove, addBoxFile, boxState, hist, histGo, labelSelected: () => labelSel, boxSelected: () => boxSel, boxAt, faceObjs, fo: () => faceObjs, cast: () => castLayers, core: { extractStrokes, bandCentre, bandLike, ringCentre, buildStructure }, fillStrokes, lastM: () => lastM, effAngles, seqSteps, seqUI, setSeqOpen, autoSteps, hingeScreen, sealMap: () => sealMap, surfaceAt, wrapToWorld, S, pose, fitCamera, setPose, posePreset, faceToward, loadLabel, setMapMode, computeWrap, refreshWrap, renderMap, scene, camera, renderer, THREE, hemi, matFront, matLabel, model, poseGroup, controls, camera, castStat, autoPickDieline, extraSheets }; // 점검용
+window.__app = { useSample, samples: SAMPLES.map((x) => x.id), keyGuide: () => ({ on: kgOn, list: kgList.map((it) => it.keys.join('+') + '=' + it.text), down: [...kgDown] }), editState: () => ({ sel: [...editSel], img: imgSel, focus: editFocus, join: editJoin, view: editView && { ...editView }, chains: editChains.map((c, i) => ({ kind: c.kind, n: c.ids.length, hinge: hingeOfChain(i) })) }), select, gizHits: (x, y) => { const r = canvas.getBoundingClientRect(); pickRay.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera); return JSON.stringify(pickRay.intersectObjects(gizmoGroup.children.filter((o) => o.userData && o.userData.kind), false).map((h) => [h.object.userData.kind, h.object.userData.idx, +h.distance.toFixed(3)])); }, gizmoShown: () => gizmoGroup.visible, pivot: () => S.pivot, pivSel: () => pivSel, pivScreen: () => { const p = pivotOf().project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, reflDist: (i) => distOf(S.reflectors[i]), reflScreen: (i) => { const L = S.reflectors[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, lightDist: (i) => distOf(S.lights[i]), multi: () => [...multi].map((b) => b.id), multiToggle, multiSet, boxPos: (b) => { const st = boxState(b), p = b === boxCur ? pose : b.pose; return { id: b.id, x: st.pos.x, y: st.pos.y || 0, z: st.pos.z, q: (b === boxCur ? poseQuat() : new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx * D2R, p.ry * D2R, p.rz * D2R, 'YXZ')).multiply(p.base)).toArray().map((v) => +v.toFixed(4)), g: b.g ? b.g.poseGroup.position.toArray().map((v) => +v.toFixed(4)) : null }; }, lens: () => ({ flat: lensFlat, fov: camera.fov, near: camera.near, far: camera.far, d: camera.position.distanceTo(controls.target), r: fitInfo.r, min: controls.minDistance, max: controls.maxDistance }), setLens, lightScreen: (i) => { const L = S.lights[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, limbo, sceneBoxes: () => scene.children.filter((o) => o.isGroup && o.children.some((c) => c.isGroup && Math.abs(c.scale.x - UNIT) < 1e-9)).length, boxDuplicate, poseQ: () => poseGroup.quaternion.toArray(), modelN: () => model.children.length, boxes, castNow: () => castPolys, updateFold, boxCur: () => boxCur, project: (c) => { const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3(c[0], c[1], c[2]).project(camera); return [(v.x * 0.5 + 0.5) * r.width + r.left, (-v.y * 0.5 + 0.5) * r.height + r.top]; }, boxUse, boxRemove, addBoxFile, boxState, hist, histGo, labelSelected: () => labelSel, boxSelected: () => boxSel, boxAt, faceObjs, fo: () => faceObjs, cast: () => castLayers, core: { extractStrokes, bandCentre, bandLike, ringCentre, buildStructure }, fillStrokes, lastM: () => lastM, effAngles, seqSteps, seqUI, setSeqOpen, autoSteps, hingeScreen, sealMap: () => sealMap, surfaceAt, wrapToWorld, S, pose, fitCamera, setPose, posePreset, faceToward, loadLabel, setMapMode, computeWrap, refreshWrap, renderMap, scene, camera, renderer, THREE, hemi, matFront, matLabel, model, poseGroup, controls, camera, castStat, autoPickDieline, extraSheets }; // 점검용
 </script>
 </body>
 </html>
