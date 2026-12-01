@@ -667,6 +667,7 @@ html.ui-dark .bgc{box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
         <button type="button" class="btn" data-a="180">180°</button>
         <button type="button" class="btn" data-a="auto">자동</button>
       </div>
+      <div class="row srow" id="sel-sink-row" title="날개가 겉으로 비쳐 보일 때, 접힌 면 안쪽으로 이만큼 내려 앉힙니다. 뚜껑 같은 큰 면 바로 위에 뜬 날개는 알아서 내려 앉습니다"><label for="sel-sink">안으로 넣기</label><input type="range" id="sel-sink" min="0" max="5" step="0.1" value="0"><output id="sel-sink-out" for="sel-sink"></output></div>
       <div id="edit-roles" hidden>
         <button type="button" class="btn ico" data-role="cut" title="자르는 선" aria-label="자르는 선"><i style="background:var(--cut)"></i></button>
         <button type="button" class="btn ico" data-role="fold" title="접는 선 · 안으로" aria-label="접는 선 · 안으로"><i style="background:var(--fold)"></i></button>
@@ -1718,7 +1719,7 @@ const boxDefaults = () => ({   // 상자 하나의 상태 (상자마다 한 벌)
   sheets: [],   // 후가공을 대지(쪽)로 나눠 둔 파일의 나머지 쪽 [{page, name, role, color, opacity, blend, emboss}]
   mainPage: 0, noTwin: false, onlyPage: false,   // 대지를 골라 불러온 경우: 본체로 쓸 쪽 번호(0 = 알아서) / 양면으로 읽지 않기 / 다른 쪽은 아예 쓰지 않기
   lineMode: 'color', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', guessedFold: '',   // 선 구분 방식, 직접 고친 선 [{x, y, role}]
-  dielinePage: 1, struct: null, auto: new Map(), over: new Map(), dir: new Map(), t: 1, sel: null,
+  dielinePage: 1, struct: null, auto: new Map(), over: new Map(), dir: new Map(), sink: new Map(), t: 1, sel: null,
   uv: null, printCanvas: null, finishes: [], texBox: '', paperCustom: null,
   pos: { x: 0, z: 0 },   // 바닥 위에서 상자를 옮긴 거리
   seq: { on: true, steps: null },   // 순서대로 접기: steps = [[접는 선 id, …], …] (null = 자동 순서)
@@ -2583,11 +2584,41 @@ function seqSteps() { // 지금 쓰는 순서. 직접 정한 순서에 없는 �
   for (const st of auto) { const a = st.filter((id) => !seen.has(id)); if (a.length) out.push(a); }
   seqUI.names = []; return out;
 }
+/* 끝 날개 내려 앉히기: 칼선에는 종이 두께만큼의 여유(0.5~1.5mm)가 들어 있어서, 두께 없는 모형으로 접으면 안으로 들어가야 할 날개가
+   뚜껑 같은 큰 면보다 조금 위(바깥)에 놓여 겉으로 비친다. 그런 날개는 제 법선 방향으로 그만큼 내려 큰 면 밑에 앉힌다.
+   접는 선마다 손으로 깊이를 정할 수도 있다 (S.sink: 접는 선 id → mm) */
+let tuckSt = null, tuckKey = '', tuckVal = new Map();
+function tuckMap() { // 면 id → 제 법선(z) 방향 이동량 (pt)
+  const st = S.struct, ang = effAngles(), t = thickPt(), sink = S.sink || (S.sink = new Map()), key = t.toFixed(3) + '|' + [...ang].map(([k, v]) => k + ':' + (+v).toFixed(2)).join(',') + '|' + [...sink].join(',');
+  if (st === tuckSt && key === tuckKey) return tuckVal;
+  const M = computeFold(st, ang, 1), out = new Map(), by = new Map(st.faces.map((f) => [f.id, f])), LO = 0.1 / PT2MM, HI = 4 / PT2MM, leafFace = new Set(st.hinges.filter((h) => h.leaf).map((h) => h.child));   // 몸통을 이루는 면 밑으로만 넣는다 (끝 날개끼리는 그대로)
+  for (const h of st.hinges) {
+    if (!h.leaf || h.weld) continue; const F = by.get(h.child), a = ang.get(h.id) ?? 0; if (!F) continue;
+    const mF = M.get(F.id), c = F.center, pts = []; let best = 0, sign = a < 0 ? 1 : -1;
+    for (const p of F.outer) { const d = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, k = Math.min(0.5, 4 / d); pts.push(m4apply(mF, p[0] + (c[0] - p[0]) * k, p[1] + (c[1] - p[1]) * k)); }   // 테두리에서 조금 들어온 점들
+    if (sink.has(h.id)) best = Math.max(0, +sink.get(h.id) || 0) / PT2MM;
+    else if (Math.abs(a) > 20) for (const Pf of st.faces) { // 자동: 거의 나란하게 겹치는 더 넓은 면이 바로 아래에 있는가
+      if (Pf.id === F.id || Pf.id === h.parent || Pf.area < F.area || leafFace.has(Pf.id)) continue; const mP = M.get(Pf.id), dot = mF[8] * mP[8] + mF[9] * mP[9] + mF[10] * mP[10]; if (Math.abs(dot) < 0.99) continue;
+      const inv = m4invRigid(mP); let top = -Infinity, hit = 0, all = -Infinity;
+      for (const w of pts) { const q = m4apply(inv, w[0], w[1], w[2]); if (q[2] > all) all = q[2]; if (!pointInPoly(q[0], q[1], Pf.outer)) continue; hit++; if (q[2] > top) top = q[2]; }
+      if (hit < Math.max(2, pts.length * 0.25) || top <= LO || top > HI) continue;   // 겹치는 곳에서 그 면보다 0.1~4mm 위에 떠 있을 때만
+      const need = Math.min(all, HI) + t * 1.15 + 0.3; if (need > best) { best = need; sign = dot > 0 ? -1 : 1; }
+    }
+    if (best > 1e-3) out.set(F.id, sign * best);
+  }
+  tuckSt = st; tuckKey = key; tuckVal = out; return out;
+}
+function tucked(M, t) { // 내려 앉힐 날개의 행렬을 그만큼 옮긴다 (펼쳐 놓았을 때는 0, 접을수록 커진다)
+  if (t <= 0) return M; const T = tuckMap(); if (!T.size) return M; const k = t >= 1 ? 1 : t * t, o = new Float64Array(16); o[0] = o[5] = o[10] = o[15] = 1;
+  for (const [id, d] of T) { const m = M.get(id); if (!m) continue; o[14] = d * k; M.set(id, m4mulL(m, o)); }
+  return M;
+}
+function tuckDepth(hid) { const h = S.struct && S.struct.hinges[hid]; if (!h) return 0; return Math.abs(tuckMap().get(h.child) || 0) * PT2MM; }   // 지금 그 접는 선의 날개가 내려앉은 깊이 (mm)
 function foldAt(t) { // 펼침 0 ~ 조립 1 에서 면마다의 행렬
-  const ang = effAngles(); if (!S.seq.on || t <= 0 || t >= 1) return computeFold(S.struct, ang, t);
+  const ang = effAngles(); if (!S.seq.on || t <= 0 || t >= 1) return tucked(computeFold(S.struct, ang, t), t);
   const steps = seqSteps(), T = t * (steps.length || 1), at = new Map(), a2 = new Map(); steps.forEach((st, i) => { for (const id of st) at.set(id, i); });
   for (const [id, v] of ang) { const u = Math.max(0, Math.min(1, T - (at.get(id) ?? 0))); a2.set(id, v * (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2)); }
-  return computeFold(S.struct, a2, 1);
+  return tucked(computeFold(S.struct, a2, 1), t);
 }
 const seqEditing = () => seqUI.open && !!S.struct && seqUI.active >= 0;
 function seqAssign(id, shift) { // 접는 선 하나를 고른 단계로 옮긴다 (번호 매기는 중이면 다음 번호를 준다)
@@ -2661,9 +2692,13 @@ function bottomFace(M1, q) { // 조립해서 지금 자세로 놓았을 때 바�
 }
 function worldBox(t, collect) { // 접힘 정도 t에서, 자세까지 적용한 뒤의 크기 (world 단위). collect를 주면 면마다 꼭짓점도 모은다
   // 접는 동안 바닥에 깔리는 면은 조립된 자리에서 움직이지 않고, 나머지가 그 면을 기준으로 펼쳐지고 접힌다
-  const M1 = foldAt(1), fb = foldedBox(M1), q = poseQuat(), v = new THREE.Vector3(), c = [0, 1, 2].map((k) => (fb.lo[k] + fb.hi[k]) / 2);
+  /* 접는 각도를 손으로 바꿨을 때: 기준 면(가장 넓은 면)이 아니라 바닥에 깔린 면이 제자리에 있고 나머지가 움직인다.
+     (눕혀 놓은 상자의 뚜껑 선을 펴면 몸통이 들리는 것이 아니라 뚜껑이 열린다.) 기본 각도로 조립한 모양(R)을 놓는 자리의 기준으로 삼는다 */
+  const raw = foldAt(1), q = poseQuat(), v = new THREE.Vector3(), R = S.over.size ? computeFold(S.struct, S.auto, 1) : raw, B = bottomFace(R, q);
+  let M1 = raw; if (R !== raw) { const G = m4mulL(R.get(B), m4invRigid(raw.get(B))); M1 = new Map(); for (const [id, m] of raw) M1.set(id, m4mulL(G, m)); }
+  const fb = foldedBox(R), c = [0, 1, 2].map((k) => (fb.lo[k] + fb.hi[k]) / 2);
   let M = M1;
-  if (t < 1) { const B = bottomFace(M1, q), Mt = foldAt(t), G = m4mulL(M1.get(B), m4invRigid(Mt.get(B))); M = new Map(); for (const [id, m] of Mt) M.set(id, m4mulL(G, m)); }
+  if (t < 1) { const Mt = foldAt(t), G = m4mulL(M1.get(B), m4invRigid(Mt.get(B))); M = new Map(); for (const [id, m] of Mt) M.set(id, m4mulL(G, m)); }
   const ext = (MM, col) => {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const f of S.struct.faces) { const m = MM.get(f.id), poly = col ? [] : null; if (poly) col.push(poly); for (const p of f.outer) {
@@ -2673,8 +2708,8 @@ function worldBox(t, collect) { // 접힘 정도 t에서, 자세까지 적용한
     } }
     return { lo, hi };
   };
-  const cur = ext(M, collect), ref = M === M1 ? cur : ext(M1, null);   // ref = 조립된 모양: 놓는 자리는 늘 이것을 기준으로 한다
-  return { M, c, q, lo: cur.lo, hi: cur.hi, ref };
+  const cur = ext(M, collect), asm = M === M1 ? cur : ext(M1, null), ref = R === raw ? asm : ext(R, null);   // asm = 조립된 모양, ref = 놓는 자리의 기준 (기본 각도로 조립한 모양: 각도를 바꿔도 자리가 밀리지 않는다)
+  return { M, c, q, lo: cur.lo, hi: cur.hi, ref, low: Math.min(asm.lo[1], cur.lo[1]) };
 }
 function updateFold() {
   if (!S.struct || !S.struct.faces.length) return;
@@ -2694,7 +2729,7 @@ function updateFold() {
   lastM = wb.M; placeHighlight(); for (const L of S.labels) updateLabelBridge(L, wb.M);
   model.position.set(-wb.c[0] * UNIT, -wb.c[1] * UNIT, -wb.c[2] * UNIT);           // 상자 중심을 기준으로 돌린다
   poseGroup.quaternion.copy(wb.q);
-  poseGroup.position.set(S.pos.x - (wb.ref.lo[0] + wb.ref.hi[0]) / 2, (S.pos.y || 0) - Math.min(wb.ref.lo[1], wb.lo[1]), S.pos.z - (wb.ref.lo[2] + wb.ref.hi[2]) / 2); // 조립된 모양의 가장 낮은 점이 바닥에 닿게 (옮긴 만큼 더해서). 접는 중에도 같은 자리
+  poseGroup.position.set(S.pos.x - (wb.ref.lo[0] + wb.ref.hi[0]) / 2, (S.pos.y || 0) - wb.low, S.pos.z - (wb.ref.lo[2] + wb.ref.hi[2]) / 2); // 조립된 모양의 가장 낮은 점이 바닥에 닿게 (옮긴 만큼 더해서). 접는 중에도 같은 자리
   poseGroup.updateMatrixWorld(true);
   { const o = poseGroup.position; castPolys = pts.map((P) => P.map((p) => [p[0] + o.x, p[1] + o.y, p[2] + o.z])); castDirty = true; }
   blob.visible = !CAN_BLUR;   // 닿은 곳 그림자는 drawContactShadow가 그린다. 흐리기를 못 쓰는 브라우저에서만 네모 그림자
@@ -2729,7 +2764,7 @@ function fitCamera(view, tAlso) { // tAlso를 주면 그 접힘 정도의 모양
   const lo = [0, 1, 2].map((k) => Math.min(a.lo[k], b.lo[k])), hi = [0, 1, 2].map((k) => Math.max(a.hi[k], b.hi[k]));   // 둘 다 같은 기준(조립된 모양의 가운데)에서 잰 값
   const sx = hi[0] - lo[0], sy = hi[1] - lo[1], sz = hi[2] - lo[2];
   const lift = S.pos.y || 0;   // 바닥에서 띄운 높이: 바닥부터 상자 위까지를 화면에 담는다
-  let r = Math.hypot(sx, sy + lift, sz) / 2, th = sy + lift, tx = S.pos.x + (lo[0] + hi[0]) / 2 - (a.lo[0] + a.hi[0]) / 2, tz = S.pos.z + (lo[2] + hi[2]) / 2 - (a.lo[2] + a.hi[2]) / 2;
+  let r = Math.hypot(sx, sy + lift, sz) / 2, th = sy + lift, tx = S.pos.x + (lo[0] + hi[0]) / 2 - (a.ref.lo[0] + a.ref.hi[0]) / 2, tz = S.pos.z + (lo[2] + hi[2]) / 2 - (a.ref.lo[2] + a.ref.hi[2]) / 2;
   const oth = boxes.filter((b) => b !== boxCur && b.v.castPolys && b.v.castPolys.length);
   if (oth.length) { // 다른 상자들까지 한 화면에 담는다
     let x0 = tx - sx / 2, x1 = tx + sx / 2, z0 = tz - sz / 2, z1 = tz + sz / 2;
@@ -3468,7 +3503,7 @@ function histSnap() {
   return {
     box: boxCur.id, ...((m) => (m.length ? { multi: m } : {}))(multiDiff()),   // 함께 고른 다른 상자들이 이 걸음에서 옮겨지거나 돌아간 것
     pose: [pose.base.x, pose.base.y, pose.base.z, pose.base.w, pose.rx, pose.ry, pose.rz].map((v) => +v.toFixed(5)), pos: [+S.pos.x.toFixed(4), +S.pos.z.toFixed(4), +(S.pos.y || 0).toFixed(4)], seq: [S.seq.on, S.seq.steps],
-    over: [...S.over], dir: [...S.dir], bulge: [...S.bulge].map(([k, v]) => [k, { ...v }]),
+    over: [...S.over], dir: [...S.dir], sink: [...(S.sink || [])], bulge: [...S.bulge].map(([k, v]) => [k, { ...v }]),
     edits: S.edits.map((o) => ({ ...o })), adds: S.adds.map((o) => ({ ...o })), moves: S.moves.map((o) => ({ ...o })), flip: !!S.flip, inMirror: !!S.inMirror, outMirror: !!S.outMirror,
     inside: { ...S.inside }, edge: { ...S.edge }, lights: JSON.parse(JSON.stringify(S.lights)), reflectors: JSON.parse(JSON.stringify(S.reflectors)), pivot: S.pivot ? [S.pivot.x, S.pivot.y, S.pivot.z] : null,
     imgs: S.imgs.map((o) => ({ o, ...imgVals(o) })), printOff: !!S.printOff, finPos: finAt(), off: !!S.off,
@@ -3517,7 +3552,7 @@ async function histApply(h, hs) {   // h: 상자 한 벌의 상태, hs: 장면(�
     }
     // ③ 나머지 상태
     pose.base.set(h.pose[0], h.pose[1], h.pose[2], h.pose[3]); pose.rx = h.pose[4]; pose.ry = h.pose[5]; pose.rz = h.pose[6]; S.pos = { x: h.pos[0], z: h.pos[1], y: h.pos[2] || 0 }; S.seq = { on: true, steps: h.seq[1] && h.seq[1].map((a) => a.slice()) }; seqUI.active = -1;
-    S.over = new Map(h.over); S.dir = new Map(h.dir); S.bulge = new Map(h.bulge.map(([k, v]) => [k, { ...v }])); S.off = !!h.off;
+    S.over = new Map(h.over); S.dir = new Map(h.dir); S.sink = new Map(h.sink || []); S.bulge = new Map(h.bulge.map(([k, v]) => [k, { ...v }])); S.off = !!h.off;
     S.inside = { ...h.inside }; S.edge = { ...h.edge }; S.lights = JSON.parse(JSON.stringify(hs.lights)); S.reflectors = JSON.parse(JSON.stringify(hs.reflectors)); S.pivot = hs.pivot ? { x: hs.pivot[0], y: hs.pivot[1], z: hs.pivot[2] } : null;
     { const hi = h.imgs || [], key = (l) => JSON.stringify(l.map(({ o, ...v }) => [o.id, v])); const hfp = h.finPos == null ? hi.length : h.finPos; if (key(hi) !== key(S.imgs.map((o) => ({ o, ...imgVals(o) }))) || !!h.printOff !== !!S.printOff || hfp !== finAt()) { S.imgs = hi.map(({ o, ...v }) => Object.assign(o, v)); S.printOff = !!h.printOff; S.finPos = hfp; imgSel = -1; applyTextures(); } }
     for (const L of S.labels) if (!h.labels.some((o) => o.L === L)) dropLabelMeshes(L);
@@ -3781,6 +3816,7 @@ function showSel() { // 고른 것에 맞춰 옵션 창을 띄운다: 면 · 접
   box.hidden = false; requestAnimationFrame(placeSelPop);
   const isH = !!sel && sel.type === 'hinge', isF = !!sel && sel.type === 'face';
   for (const id of ['sel-angle-row', 'sel-dir', 'sel-angle-btns']) $(id).style.display = isH ? '' : 'none';
+  { const h = isH && S.struct.hinges[sel.id]; $('sel-sink-row').style.display = h && h.leaf && !h.weld ? '' : 'none'; }   // 끝 날개의 접는 선에서만
   $('edit-roles').hidden = isF || !editSel.size; for (const b of $('edit-roles').querySelectorAll('button')) b.disabled = !editSel.size;
   $('sel-face-btns').style.display = isF ? '' : 'none'; $('sel-roll').style.display = isF ? '' : 'none'; $('sel-bulge').style.display = isF ? '' : 'none';
   if (isH) { $('sel-title').textContent = '조립했을 때 접히는 각도'; syncSel(); }
@@ -3860,13 +3896,14 @@ function selDir(id) { // +1 안으로(인쇄면이 바깥), -1 밖으로
 }
 function syncSel() {
   const id = S.sel.id, d = selDir(id), a = Math.round((effAngles().get(id) ?? 0) * d) + 0;
+  { const dp = tuckDepth(id); $('sel-sink').value = dp.toFixed(1); $('sel-sink-out').textContent = dp.toFixed(1) + 'mm'; }
   $('sel-angle').value = a; $('sel-angle-n').value = a; paintRanges();
   for (const b of $('sel-dir').querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.dir === d));
 }
 function setSelAngle(mag, dir) {
   if (!S.sel || S.sel.type !== 'hinge') return;
   const id = S.sel.id;
-  if (mag === 'auto') { S.over.delete(id); S.dir.delete(id); }
+  if (mag === 'auto') { S.over.delete(id); S.dir.delete(id); S.sink.delete(id); }
   else {
     const prev = selDir(id), d = dir ?? prev; S.dir.set(id, d);
     const m = mag === null ? (effAngles().get(id) ?? 0) * prev : Math.max(-180, Math.min(180, +mag || 0));   // 음수 = 고른 방향의 반대쪽으로 접는다. 방향만 바꾸면 값은 그대로 두고 뒤집는다
@@ -4378,7 +4415,7 @@ async function loadFile(file, added, opt) {   // added: 상자를 하나 더 만
     if (opt && opt.pre) docKeep(doc);
     docDrop(S.doc);
     S.seq.steps = null; seqUI.active = -1;
-    Object.assign(S, { example: false, doc, fileName: file.name, pages, layers, colorUser: new Map(), over: new Map(), dir: new Map(), bulge: new Map(), sel: null, uv: null, texBox: '', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', sheets: [], twin: null, flip: false, inMirror: false, outMirror: false, insideCanvas: null, uvIn: null, mainPage: pick ? pick.main : 0, noTwin: !!pick && !pick.auto, onlyPage: !!(pick && pick.only) });
+    Object.assign(S, { example: false, doc, fileName: file.name, pages, layers, colorUser: new Map(), over: new Map(), dir: new Map(), sink: new Map(), bulge: new Map(), sel: null, uv: null, texBox: '', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', sheets: [], twin: null, flip: false, inMirror: false, outMirror: false, insideCanvas: null, uvIn: null, mainPage: pick ? pick.main : 0, noTwin: !!pick && !pick.auto, onlyPage: !!(pick && pick.only) });
     S.inside.auto = true;
     const picked = autoPickDieline(layers, pages); if (picked) S.pickedLayer = picked.name;
     S.sheets = S.onlyPage ? [] : extraSheets(layers, pages);
@@ -4559,7 +4596,7 @@ async function rebuild(textures, refit, soft) {
     if (!S.exLines) return;
     const st = buildStructure(S.exLines.concat(S.adds.map((o) => ({ pts: [[o.ax, o.ay], [o.bx, o.by]], role: o.role, keep: true }))), { gapTol: 3, overrides: S.edits, moves: S.moves, rootPoint: S.exRoot });
     const sig = (x) => (x && x.bbox ? [x.faces.length, x.hinges.length, x.rootId].join('/') : '');
-    if (sig(st) !== sig(S.struct)) { S.over = new Map(); S.dir = new Map(); S.bulge = new Map(); S.sel = null; if (st.faces.length) { const home = st.faces.find((f) => f.id === st.rootId) || st.faces[0]; for (const L of S.labels) { L.x = home.center[0]; L.y = home.center[1]; L.anchor = home.id; } } }
+    if (sig(st) !== sig(S.struct)) { S.over = new Map(); S.dir = new Map(); S.sink = new Map(); S.bulge = new Map(); S.sel = null; if (st.faces.length) { const home = st.faces.find((f) => f.id === st.rootId) || st.faces[0]; for (const L of S.labels) { L.x = home.center[0]; L.y = home.center[1]; L.anchor = home.id; } } }
     S.struct = st; S.auto = defaultAngles(st); applyExAngles(st, S.auto, S.exAngles);
     setWarn(st.faces.length ? '' : '닫힌 칼선이 없습니다. 전개도의 "수정"에서 되돌려 주세요.');
     renderColorUI(); buildMeshes(); applyPaper(); updateFold(); if (refit) fitCamera('right'); renderMap(); select(S.sel); updateChips();
@@ -4629,18 +4666,18 @@ async function rebuild(textures, refit, soft) {
   const near = soft ? 9 : 1.5;
   const changed = sig(st) !== sig(S.struct);
   if (changed) { // 구조가 달라져도 같은 자리의 접는선·면에 준 설정은 그대로 옮긴다
-    const over = new Map(), dir = new Map(), bulge = new Map(), old = S.struct;
-    if (old && old.bbox && (S.over.size || S.dir.size || S.bulge.size)) {
+    const over = new Map(), dir = new Map(), sink = new Map(), bulge = new Map(), old = S.struct;
+    if (old && old.bbox && (S.over.size || S.dir.size || S.bulge.size || S.sink.size)) {
       const mid = (h) => [(h.p0[0] + h.p1[0]) / 2, (h.p0[1] + h.p1[1]) / 2];
       for (const h of old.hinges) {
-        if (!S.over.has(h.id) && !S.dir.has(h.id)) continue;
+        if (!S.over.has(h.id) && !S.dir.has(h.id) && !S.sink.has(h.id)) continue;
         const m = mid(h), n = st.hinges.find((x) => { const q = mid(x); return !x.weld && Math.hypot(q[0] - m[0], q[1] - m[1]) < near && Math.abs(x.len - h.len) < 3 + (soft ? 9 : 0); });
         if (!n) continue;
-        if (S.over.has(h.id)) over.set(n.id, S.over.get(h.id)); if (S.dir.has(h.id)) dir.set(n.id, S.dir.get(h.id));
+        if (S.over.has(h.id)) over.set(n.id, S.over.get(h.id)); if (S.dir.has(h.id)) dir.set(n.id, S.dir.get(h.id)); if (S.sink.has(h.id)) sink.set(n.id, S.sink.get(h.id));
       }
       for (const f of old.faces) { if (!S.bulge.has(f.id)) continue; const n = st.faces.find((x) => Math.hypot(x.center[0] - f.center[0], x.center[1] - f.center[1]) < near && Math.abs(x.area - f.area) < (soft ? 0.25 : 0.02) * f.area + 1); if (n) bulge.set(n.id, S.bulge.get(f.id)); }
     }
-    S.over = over; S.dir = dir; S.bulge = bulge; S.sel = null;
+    S.over = over; S.dir = dir; S.sink = sink; S.bulge = bulge; S.sel = null;
   }
   S.struct = st; S.auto = defaultAngles(st); S.dielinePage = dl ? dl.pg.num : 1;
   S.roll = S.example ? 0 : frontRoll(st);
@@ -4838,7 +4875,7 @@ function boxCopyState(o) { // 상자의 상태를 베낀다. 무거운 것(읽�
     edits: o.edits.map((x) => ({ ...x })), adds: o.adds.map((x) => ({ ...x })), moves: o.moves.map((x) => ({ ...x })), editUndo: [], imgUndo: [],
     imgs: o.imgs.map((x) => ({ id: ++imgSeq, name: x.name, img: x.img, url: x.url, pw: x.pw, ph: x.ph, alpha: x.alpha, ...imgVals(x) })),
     finishes: o.finishes.map((f) => ({ ...f, set: lm.get(f.set) || { ...f.set } })),
-    auto: new Map(o.auto), over: new Map(o.over), dir: new Map(o.dir), bulge: new Map([...o.bulge].map(([k, v]) => [k, { ...v }])),
+    auto: new Map(o.auto), over: new Map(o.over), dir: new Map(o.dir), sink: new Map(o.sink || []), bulge: new Map([...o.bulge].map(([k, v]) => [k, { ...v }])),
     seq: { on: o.seq.on, steps: o.seq.steps && o.seq.steps.map((a) => a.slice()) }, pos: { ...o.pos }, labels: o.labels.map(labelCopy) };
 }
 function boxDuplicate(src) { // 상자를 똑같이 하나 더 만들어 옆에 놓는다 (인쇄·후가공·고친 선·얹은 그림·라벨·옵션·자세·접힘까지)
@@ -4967,7 +5004,7 @@ function loadExample(keepHist, id) {   // keepHist: 되돌리기 기록을 비�
   if (d.emboss) finishes.push({ set: set('emboss'), ...mask(word(d.emboss)) });
   finishes.push({ set: set('gloss'), ...mask(word(d.title)) });
   const auto = defaultAngles(st); applyExAngles(st, auto, d.angles);
-  Object.assign(S, { example: true, sample: sm.id, struct: st, auto, over: new Map(), dir: new Map(), sel: null, printCanvas: c, finishes, exLines: lines, exRoot: d.root, exAngles: d.angles || null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null,
+  Object.assign(S, { example: true, sample: sm.id, struct: st, auto, over: new Map(), dir: new Map(), sink: new Map(), sel: null, printCanvas: c, finishes, exLines: lines, exRoot: d.root, exAngles: d.angles || null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null,
     uv: (x, y) => [(x - b.minX) / bw, (y - b.minY) / bh], colorRoles: new Map() });
   renderLayerUI(); renderColorUI(); applyTextures(); buildMeshes(); applyPaper(); updateFold(); fitCamera('right'); renderMap(); updateChips(); renderBoxTiles();
   if (!keepHist) histReset();
@@ -5426,13 +5463,14 @@ document.addEventListener('pointerdown', (e) => { if (!seqUI.open) return; const
 $('sel-clear').addEventListener('click', () => select(null));
 $('sel-angle').addEventListener('input', (e) => setSelAngle(e.target.value));
 $('sel-angle-n').addEventListener('change', (e) => setSelAngle(e.target.value));
+$('sel-sink').addEventListener('input', (e) => { if (!S.sel || S.sel.type !== 'hinge') return; S.sink.set(S.sel.id, Math.max(0, Math.min(5, +e.target.value || 0))); $('sel-sink-out').textContent = (+e.target.value).toFixed(1) + 'mm'; paintRanges(); updateFold(); for (const L of S.labels) refreshWrap(L); });
 $('sel-angle-btns').addEventListener('click', (e) => { const a = e.target.dataset && e.target.dataset.a; if (a) setSelAngle(a); });
 $('sel-dir').addEventListener('click', (e) => { const d = e.target.dataset && e.target.dataset.dir; if (d) setSelAngle(null, +d); });
 $('sel-front').addEventListener('click', () => { if (S.sel && S.sel.type === 'face') faceToward(S.sel.id, 'front'); });
 $('sel-bottom').addEventListener('click', () => { if (S.sel && S.sel.type === 'face') faceToward(S.sel.id, 'bottom'); });
 $('sel-roll-l').addEventListener('click', () => { if (S.sel && S.sel.type === 'face') faceRoll(S.sel.id, 90); });
 $('sel-roll-r').addEventListener('click', () => { if (S.sel && S.sel.type === 'face') faceRoll(S.sel.id, -90); });
-$('angles-reset').addEventListener('click', () => { S.over = new Map(); S.dir = new Map(); if (S.sel && S.sel.type === 'hinge') syncSel(); updateFold(); updateChips(); for (const L of S.labels) refreshWrap(L); });
+$('angles-reset').addEventListener('click', () => { S.over = new Map(); S.dir = new Map(); S.sink = new Map(); if (S.sel && S.sel.type === 'hinge') syncSel(); updateFold(); updateChips(); for (const L of S.labels) refreshWrap(L); });
 $('ambient').addEventListener('input', (e) => { S.ambient = +e.target.value; $('ambient-out').textContent = S.ambient + '%'; updateLights(); });
 for (const kind of ['light', 'reflector']) $(kind + '-del').addEventListener('click', () => { const list = kind === 'light' ? S.lights : S.reflectors; if (!list.length) return; list.splice(curItem[kind], 1); syncLights(); renderLightUI(kind); });
 $('light-reset').addEventListener('click', () => { S.pivot = null; S.lights = defaultLights(); curItem.light = 0; S.ambient = 100; $('ambient').value = 100; $('ambient-out').textContent = '100%'; syncLights(); renderLightUI('light'); });
@@ -5983,7 +6021,7 @@ $('export').addEventListener('click', (e) => { if (e.isTrusted) keyFlash([[['Ctr
 $('edit-undo').addEventListener('click', (e) => { if (e.isTrusted) keyFlash([[['Ctrl', 'Z'], '되돌리기'], [['Ctrl', 'Shift', 'Z'], '다시 하기']]); });
 
 resize(); applyBg(); setEmboss(); syncInsideUI(); applyInside(); syncEdgeUI(); buildEnv(); syncLights(); renderLightUI('light'); renderLightUI('reflector'); loadExample(); tick();
-window.__app = { useSample, samples: SAMPLES.map((x) => x.id), keyGuide: () => ({ on: kgOn, list: kgList.map((it) => it.keys.join('+') + '=' + it.text), down: [...kgDown] }), editState: () => ({ sel: [...editSel], img: imgSel, focus: editFocus, join: editJoin, view: editView && { ...editView }, chains: editChains.map((c, i) => ({ kind: c.kind, n: c.ids.length, hinge: hingeOfChain(i) })) }), select, gizHits: (x, y) => { const r = canvas.getBoundingClientRect(); pickRay.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera); return JSON.stringify(pickRay.intersectObjects(gizmoGroup.children.filter((o) => o.userData && o.userData.kind), false).map((h) => [h.object.userData.kind, h.object.userData.idx, +h.distance.toFixed(3)])); }, gizmoShown: () => gizmoGroup.visible, pivot: () => S.pivot, pivSel: () => pivSel, pivScreen: () => { const p = pivotOf().project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, reflDist: (i) => distOf(S.reflectors[i]), reflScreen: (i) => { const L = S.reflectors[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, lightDist: (i) => distOf(S.lights[i]), multi: () => [...multi].map((b) => b.id), multiToggle, multiSet, boxPos: (b) => { const st = boxState(b), p = b === boxCur ? pose : b.pose; return { id: b.id, x: st.pos.x, y: st.pos.y || 0, z: st.pos.z, q: (b === boxCur ? poseQuat() : new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx * D2R, p.ry * D2R, p.rz * D2R, 'YXZ')).multiply(p.base)).toArray().map((v) => +v.toFixed(4)), g: b.g ? b.g.poseGroup.position.toArray().map((v) => +v.toFixed(4)) : null }; }, lens: () => ({ flat: lensFlat, fov: camera.fov, near: camera.near, far: camera.far, d: camera.position.distanceTo(controls.target), r: fitInfo.r, min: controls.minDistance, max: controls.maxDistance }), setLens, lightScreen: (i) => { const L = S.lights[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, limbo, sceneBoxes: () => scene.children.filter((o) => o.isGroup && o.children.some((c) => c.isGroup && Math.abs(c.scale.x - UNIT) < 1e-9)).length, boxDuplicate, poseQ: () => poseGroup.quaternion.toArray(), modelN: () => model.children.length, boxes, castNow: () => castPolys, updateFold, boxCur: () => boxCur, project: (c) => { const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3(c[0], c[1], c[2]).project(camera); return [(v.x * 0.5 + 0.5) * r.width + r.left, (-v.y * 0.5 + 0.5) * r.height + r.top]; }, boxUse, boxRemove, addBoxFile, boxState, hist, histGo, labelSelected: () => labelSel, boxSelected: () => boxSel, boxAt, faceObjs, fo: () => faceObjs, cast: () => castLayers, core: { extractStrokes, bandCentre, bandLike, ringCentre, buildStructure }, fillStrokes, lastM: () => lastM, effAngles, seqSteps, seqUI, setSeqOpen, autoSteps, hingeScreen, sealMap: () => sealMap, surfaceAt, wrapToWorld, S, pose, fitCamera, setPose, posePreset, faceToward, loadLabel, setMapMode, computeWrap, refreshWrap, renderMap, scene, camera, renderer, THREE, hemi, matFront, matLabel, model, poseGroup, controls, camera, castStat, autoPickDieline, extraSheets }; // 점검용
+window.__app = { useSample, samples: SAMPLES.map((x) => x.id), keyGuide: () => ({ on: kgOn, list: kgList.map((it) => it.keys.join('+') + '=' + it.text), down: [...kgDown] }), editState: () => ({ sel: [...editSel], img: imgSel, focus: editFocus, join: editJoin, view: editView && { ...editView }, chains: editChains.map((c, i) => ({ kind: c.kind, n: c.ids.length, hinge: hingeOfChain(i) })) }), select, gizHits: (x, y) => { const r = canvas.getBoundingClientRect(); pickRay.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera); return JSON.stringify(pickRay.intersectObjects(gizmoGroup.children.filter((o) => o.userData && o.userData.kind), false).map((h) => [h.object.userData.kind, h.object.userData.idx, +h.distance.toFixed(3)])); }, gizmoShown: () => gizmoGroup.visible, pivot: () => S.pivot, pivSel: () => pivSel, pivScreen: () => { const p = pivotOf().project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, reflDist: (i) => distOf(S.reflectors[i]), reflScreen: (i) => { const L = S.reflectors[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, lightDist: (i) => distOf(S.lights[i]), gfx: () => ({ poseGroup, model }), tuck: () => [...tuckMap()].map(([k, v]) => [k, +(v * PT2MM).toFixed(2)]), multi: () => [...multi].map((b) => b.id), multiToggle, multiSet, boxPos: (b) => { const st = boxState(b), p = b === boxCur ? pose : b.pose; return { id: b.id, x: st.pos.x, y: st.pos.y || 0, z: st.pos.z, q: (b === boxCur ? poseQuat() : new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx * D2R, p.ry * D2R, p.rz * D2R, 'YXZ')).multiply(p.base)).toArray().map((v) => +v.toFixed(4)), g: b.g ? b.g.poseGroup.position.toArray().map((v) => +v.toFixed(4)) : null }; }, lens: () => ({ flat: lensFlat, fov: camera.fov, near: camera.near, far: camera.far, d: camera.position.distanceTo(controls.target), r: fitInfo.r, min: controls.minDistance, max: controls.maxDistance }), setLens, lightScreen: (i) => { const L = S.lights[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, limbo, sceneBoxes: () => scene.children.filter((o) => o.isGroup && o.children.some((c) => c.isGroup && Math.abs(c.scale.x - UNIT) < 1e-9)).length, boxDuplicate, poseQ: () => poseGroup.quaternion.toArray(), modelN: () => model.children.length, boxes, castNow: () => castPolys, updateFold, boxCur: () => boxCur, project: (c) => { const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3(c[0], c[1], c[2]).project(camera); return [(v.x * 0.5 + 0.5) * r.width + r.left, (-v.y * 0.5 + 0.5) * r.height + r.top]; }, boxUse, boxRemove, addBoxFile, boxState, hist, histGo, labelSelected: () => labelSel, boxSelected: () => boxSel, boxAt, faceObjs, fo: () => faceObjs, cast: () => castLayers, core: { extractStrokes, bandCentre, bandLike, ringCentre, buildStructure }, fillStrokes, lastM: () => lastM, effAngles, seqSteps, seqUI, setSeqOpen, autoSteps, hingeScreen, sealMap: () => sealMap, surfaceAt, wrapToWorld, S, pose, fitCamera, setPose, posePreset, faceToward, loadLabel, setMapMode, computeWrap, refreshWrap, renderMap, scene, camera, renderer, THREE, hemi, matFront, matLabel, model, poseGroup, controls, camera, castStat, autoPickDieline, extraSheets }; // 점검용
 </script>
 </body>
 </html>
