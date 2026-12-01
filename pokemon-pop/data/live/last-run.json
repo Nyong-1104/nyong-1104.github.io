@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-01T05:54:20+09:00",
+  "ranAt": "2026-12-01T23:45:03+09:00",
   "stats": {
     "asOf": "2026-12-01",
-    "asOfIso": "2026-12-01T05:54:20+09:00",
+    "asOfIso": "2026-12-01T23:45:03+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -15,7 +15,7 @@
       "C": 2626
     },
     "ebayPricesRestored": 2860,
-    "brgPopsRestored": 2685,
+    "brgPopsRestored": 2692,
     "psaPopsRestored": 2240,
     "brg": {
       "brgEnabled": true,
@@ -25,10 +25,10 @@
           "setsResolved": 102,
           "setsMissing": 1,
           "setsUnavailable": 4,
-          "cardsMatched": 2671,
-          "cardsNoBrgEntry": 2358,
+          "cardsMatched": 2674,
+          "cardsNoBrgEntry": 2355,
           "cardsAttempted": 5029,
-          "brgEntriesFetched": 3790,
+          "brgEntriesFetched": 3798,
           "dryRun": false,
           "setMap": [
             {
@@ -670,19 +670,19 @@
             }
           ],
           "errors": [],
-          "matchRate": 0.5311,
-          "cardsUnmatched": 2358
+          "matchRate": 0.5317,
+          "cardsUnmatched": 2355
         }
       },
       "setsResolved": 102,
       "setsMissing": 1,
       "setsUnavailable": 4,
-      "cardsMatched": 2671,
-      "cardsNoBrgEntry": 2358,
+      "cardsMatched": 2674,
+      "cardsNoBrgEntry": 2355,
       "cardsAttempted": 5029,
-      "brgEntriesFetched": 3790,
+      "brgEntriesFetched": 3798,
       "dryRun": 0,
-      "cardsUnmatched": 2358
+      "cardsUnmatched": 2355
     },
     "ebay": {
       "ebayEnabled": true,
@@ -690,15 +690,15 @@
         "all": {
           "ebayEnabled": true,
           "jobsPlanned": 50,
-          "jobsOk": 3,
-          "jobsEmpty": 47,
+          "jobsOk": 10,
+          "jobsEmpty": 40,
           "jobsFailed": 0,
           "dryRun": false
         }
       },
       "jobsPlanned": 50,
-      "jobsOk": 3,
-      "jobsEmpty": 47,
+      "jobsOk": 10,
+      "jobsEmpty": 40,
       "jobsFailed": 0
     },
     "liveSource": "eBay+seed+BRG"
