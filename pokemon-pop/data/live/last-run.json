@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-04T02:55:20+09:00",
+  "ranAt": "2026-12-04T19:07:52+09:00",
   "stats": {
     "asOf": "2026-12-04",
-    "asOfIso": "2026-12-04T02:55:20+09:00",
+    "asOfIso": "2026-12-04T19:07:52+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -15,7 +15,7 @@
       "C": 2626
     },
     "ebayPricesRestored": 2860,
-    "brgPopsRestored": 2704,
+    "brgPopsRestored": 2705,
     "psaPopsRestored": 2240,
     "brg": {
       "brgEnabled": true,
@@ -25,10 +25,10 @@
           "setsResolved": 102,
           "setsMissing": 1,
           "setsUnavailable": 4,
-          "cardsMatched": 2684,
-          "cardsNoBrgEntry": 2345,
+          "cardsMatched": 2688,
+          "cardsNoBrgEntry": 2341,
           "cardsAttempted": 5029,
-          "brgEntriesFetched": 3811,
+          "brgEntriesFetched": 3814,
           "dryRun": false,
           "setMap": [
             {
@@ -670,19 +670,19 @@
             }
           ],
           "errors": [],
-          "matchRate": 0.5337,
-          "cardsUnmatched": 2345
+          "matchRate": 0.5345,
+          "cardsUnmatched": 2341
         }
       },
       "setsResolved": 102,
       "setsMissing": 1,
       "setsUnavailable": 4,
-      "cardsMatched": 2684,
-      "cardsNoBrgEntry": 2345,
+      "cardsMatched": 2688,
+      "cardsNoBrgEntry": 2341,
       "cardsAttempted": 5029,
-      "brgEntriesFetched": 3811,
+      "brgEntriesFetched": 3814,
       "dryRun": 0,
-      "cardsUnmatched": 2345
+      "cardsUnmatched": 2341
     },
     "ebay": {
       "ebayEnabled": true,
@@ -690,15 +690,15 @@
         "all": {
           "ebayEnabled": true,
           "jobsPlanned": 50,
-          "jobsOk": 27,
-          "jobsEmpty": 23,
+          "jobsOk": 21,
+          "jobsEmpty": 29,
           "jobsFailed": 0,
           "dryRun": false
         }
       },
       "jobsPlanned": 50,
-      "jobsOk": 27,
-      "jobsEmpty": 23,
+      "jobsOk": 21,
+      "jobsEmpty": 29,
       "jobsFailed": 0
     },
     "liveSource": "eBay+seed+BRG"
