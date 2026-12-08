@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-08T06:29:14+09:00",
+  "ranAt": "2026-12-08T19:05:41+09:00",
   "stats": {
     "asOf": "2026-12-08",
-    "asOfIso": "2026-12-08T06:29:14+09:00",
+    "asOfIso": "2026-12-08T19:05:41+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -15,7 +15,7 @@
       "C": 2626
     },
     "ebayPricesRestored": 2860,
-    "brgPopsRestored": 2709,
+    "brgPopsRestored": 2718,
     "psaPopsRestored": 2240,
     "brg": {
       "brgEnabled": true,
@@ -25,10 +25,10 @@
           "setsResolved": 102,
           "setsMissing": 1,
           "setsUnavailable": 4,
-          "cardsMatched": 2697,
-          "cardsNoBrgEntry": 2332,
+          "cardsMatched": 2698,
+          "cardsNoBrgEntry": 2331,
           "cardsAttempted": 5029,
-          "brgEntriesFetched": 3828,
+          "brgEntriesFetched": 3830,
           "dryRun": false,
           "setMap": [
             {
@@ -670,19 +670,19 @@
             }
           ],
           "errors": [],
-          "matchRate": 0.5363,
-          "cardsUnmatched": 2332
+          "matchRate": 0.5365,
+          "cardsUnmatched": 2331
         }
       },
       "setsResolved": 102,
       "setsMissing": 1,
       "setsUnavailable": 4,
-      "cardsMatched": 2697,
-      "cardsNoBrgEntry": 2332,
+      "cardsMatched": 2698,
+      "cardsNoBrgEntry": 2331,
       "cardsAttempted": 5029,
-      "brgEntriesFetched": 3828,
+      "brgEntriesFetched": 3830,
       "dryRun": 0,
-      "cardsUnmatched": 2332
+      "cardsUnmatched": 2331
     },
     "ebay": {
       "ebayEnabled": true,
@@ -690,15 +690,15 @@
         "all": {
           "ebayEnabled": true,
           "jobsPlanned": 50,
-          "jobsOk": 3,
-          "jobsEmpty": 47,
+          "jobsOk": 6,
+          "jobsEmpty": 44,
           "jobsFailed": 0,
           "dryRun": false
         }
       },
       "jobsPlanned": 50,
-      "jobsOk": 3,
-      "jobsEmpty": 47,
+      "jobsOk": 6,
+      "jobsEmpty": 44,
       "jobsFailed": 0
     },
     "liveSource": "eBay+seed+BRG"
