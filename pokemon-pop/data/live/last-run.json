@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-10T11:33:09+09:00",
+  "ranAt": "2026-12-11T04:18:34+09:00",
   "stats": {
-    "asOf": "2026-12-10",
-    "asOfIso": "2026-12-10T11:33:09+09:00",
+    "asOf": "2026-12-11",
+    "asOfIso": "2026-12-11T04:18:34+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -25,10 +25,10 @@
           "setsResolved": 102,
           "setsMissing": 1,
           "setsUnavailable": 4,
-          "cardsMatched": 2703,
-          "cardsNoBrgEntry": 2326,
+          "cardsMatched": 2707,
+          "cardsNoBrgEntry": 2322,
           "cardsAttempted": 5029,
-          "brgEntriesFetched": 3844,
+          "brgEntriesFetched": 3850,
           "dryRun": false,
           "setMap": [
             {
@@ -670,19 +670,19 @@
             }
           ],
           "errors": [],
-          "matchRate": 0.5375,
-          "cardsUnmatched": 2326
+          "matchRate": 0.5383,
+          "cardsUnmatched": 2322
         }
       },
       "setsResolved": 102,
       "setsMissing": 1,
       "setsUnavailable": 4,
-      "cardsMatched": 2703,
-      "cardsNoBrgEntry": 2326,
+      "cardsMatched": 2707,
+      "cardsNoBrgEntry": 2322,
       "cardsAttempted": 5029,
-      "brgEntriesFetched": 3844,
+      "brgEntriesFetched": 3850,
       "dryRun": 0,
-      "cardsUnmatched": 2326
+      "cardsUnmatched": 2322
     },
     "ebay": {
       "ebayEnabled": true,
