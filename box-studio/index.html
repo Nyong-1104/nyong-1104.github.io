@@ -693,7 +693,7 @@ html.ui-dark .bgc{box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
     <div class="seg" id="box-tabs" role="tablist"><button type="button" class="btn" data-tab="paper" aria-pressed="true">종이</button><button type="button" class="btn" data-tab="lines" aria-pressed="false">칼선 인식</button><button type="button" class="btn" data-tab="edge" aria-pressed="false">기타 설정</button></div>
     <div class="tab" data-tab="paper">
       <div class="row"><label class="name" for="paper">종이 질감</label>
-        <select id="paper"><option value="none" selected>매끈하게</option><option value="fine">미세한 결</option><option value="felt">올록볼록 (펠트)</option><option value="linen">리넨 격자</option><option value="laid">가는 줄무늬</option><option value="kraft">크라프트 섬유</option><option value="custom">내 이미지</option></select></div>
+        <select id="paper"><option value="none" selected>매끈하게</option><option value="fine">미세한 결</option><option value="felt">올록볼록 (펠트)</option><option value="linen">리넨 격자</option><option value="laid">가는 줄무늬</option><option value="kraft">크라프트 섬유</option><option value="frost">샌딩 (PP)</option><option value="custom">내 이미지</option></select></div>
       <div class="row" id="paper-file-row" style="display:none"><label class="name" for="paper-file">질감 이미지 올리기</label><button type="button" class="btn small" id="paper-file-btn">이미지 선택</button><input type="file" id="paper-file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0"></div>
       <div class="row srow"><label for="paper-strength">질감 세기</label><input type="range" id="paper-strength" min="0" max="100" step="1" value="30"><output id="paper-strength-out" for="paper-strength">30%</output></div>
       <div class="row srow"><label for="paper-size">무늬 크기</label><input type="range" id="paper-size" min="30" max="300" step="5" value="100"><output id="paper-size-out" for="paper-size">100%</output></div>
@@ -701,7 +701,9 @@ html.ui-dark .bgc{box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)}
       <div class="row srow"><label for="bevel">모서리 둥글기</label><input type="range" id="bevel" min="0" max="3" step="0.1" value="0.6"><output id="bevel-out" for="bevel">0.6mm</output></div>
       <div class="row srow"><label for="emboss-depth">형압 깊이</label><input type="range" id="emboss-depth" min="0" max="100" step="1" value="50"><output id="emboss-depth-out" for="emboss-depth">50%</output></div>
       <div class="row"><label class="name" for="inside">종이 종류</label>
-        <select id="inside"><option value="#f4f3ef">백색</option><option value="#d9d4c7">아이보리</option><option value="#b58a5c">크라프트</option><option value="#a9a79f">회색 판지</option></select></div>
+        <select id="inside"><option value="#f4f3ef">백색</option><option value="#d9d4c7">아이보리</option><option value="#b58a5c">크라프트</option><option value="#a9a79f">회색 판지</option><option value="pp">PP 반투명</option></select></div>
+      <div class="row srow" id="pp-row" hidden><label for="pp-op">투명도</label><input type="range" id="pp-op" min="0" max="100" step="1" value="60"><output id="pp-op-out" for="pp-op">60%</output></div>
+      <div class="row" id="pp-white-row" hidden><label class="name" for="pp-white" title="인쇄된 곳에 흰색을 먼저 깔아 비치지 않게 합니다. 끄면 PP에 바로 찍은 것처럼 색 잉크가 비칩니다">흰색 깔기</label><input type="checkbox" id="pp-white"></div>
       <div class="row"><label class="name" for="finish">후가공 없는 곳</label>
         <select id="finish"><option value="0.9">무광</option><option value="0.55" selected>기본 종이</option><option value="0.12">유광</option></select></div>
         </div>
@@ -1769,7 +1771,7 @@ function castLayer(i) {
 }
 const CAN_BLUR = typeof document.createElement('canvas').getContext('2d').filter === 'string';
 let contactLayer = null;
-function castGroups() { const G = []; for (const b of boxes) { if ((b === boxCur ? S : b.S).off) continue; const P = b === boxCur ? castPolys : b.v.castPolys; if (P && P.length) G.push(P); } return G; }   // 상자마다의 면 다각형 (세계 좌표)
+function castGroups() { const G = []; for (const b of boxes) { if ((b === boxCur ? S : b.S).off) continue; const P = b === boxCur ? castPolys : b.v.castPolys; if (P && P.length) { P.w = boxPP(b); G.push(P); } } return G; }   // 상자마다의 면 다각형 (세계 좌표)
 function hull2(P) { // 평면 점들의 볼록 껍질
   if (P.length < 3) return P.slice(); P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
@@ -1813,7 +1815,7 @@ function drawContactShadow(fast) { // 닿은 곳의 그림자. 상자를 높이�
     const shapes = [], up = [];
     for (const P of polys) { let rise = false; for (const q of P) if (q[1] > e) { rise = true; break; } if (rise) up.push(P); const c = rise ? clipY(P, e, false) : P; if (c.length >= 3) shapes.push(c.map((q) => [q[0], q[2]])); }
     if (up.length) { const H = hull2(slicePts(up, e)); if (H.length >= 3) shapes.push(H); }
-    const v = Math.round(255 * Math.exp(-e / (0.07 * diag))); let any = false;
+    const v = Math.round(255 * Math.exp(-e / (0.07 * diag)) * (polys.w || 1)); let any = false;
     mg.filter = `blur(${Math.max(0.8, sig(e) * s).toFixed(2)}px)`; mg.fillStyle = `rgb(${v},${v},${v})`; mg.beginPath();
     for (const Q of shapes) {
       const pts = Q.map((q) => [(q[0] - cx + half) * s, (q[1] - cz + half) * s]); let ar = 0; for (let i = 0; i < pts.length; i++) { const u = pts[i], w = pts[(i + 1) % pts.length]; ar += u[0] * w[1] - w[0] * u[1]; }
@@ -1876,8 +1878,8 @@ function drawCastShadows() {
       const soft = (1 + 1.3 * (pen0 * mid / 2.6) / wObj) / (1 + 1.3 * (pen * mid / 2.6) / wObj);   // 조명이 크거나 가까워 넓게 번지는 만큼 옅어진다 (기본 조명에서 1)
       const v = Math.round(255 * (1 - 0.3 * mid / hMax) * Math.min(1.12, soft));           // 멀리 떨어진 그림자는 조금 옅게
       if (canBlur) mg.filter = `blur(${sigma.toFixed(2)}px)`;
-      mg.fillStyle = `rgb(${v},${v},${v})`; mg.beginPath();
-      for (const P of all) {
+      for (const Gk of G) { const vk = Math.round(v * (Gk.w || 1)); mg.fillStyle = `rgb(${vk},${vk},${vk})`; mg.beginPath();
+      for (const P of Gk) {
         let c = clipY(P, lo, true); if (c.length < 3) continue; c = clipY(c, e1, false); if (c.length < 3) continue;
         const pts = c.map((p) => { const w = pr(p); return [(w[0] - cx + half) * s, (w[1] - cz + half) * s]; });
         let ar = 0; for (let i = 0; i < pts.length; i++) { const u = pts[i], w = pts[(i + 1) % pts.length]; ar += u[0] * w[1] - w[0] * u[1]; }
@@ -1885,7 +1887,7 @@ function drawCastShadows() {
         if (ar < 0) pts.reverse();                                                       // 도는 방향을 맞춰야 겹친 면이 서로 지워지지 않는다
         pts.forEach((u, i) => { if (i) mg.lineTo(u[0], u[1]); else mg.moveTo(u[0], u[1]); }); mg.closePath();
       }
-      mg.fill();
+      mg.fill(); }
     }
     if (canBlur) { // 바닥에 닿은 곳 가까이는 짙게, 멀어질수록 옅게: 상자의 맨 아래 부분이 만드는 그림자를 넓게 흐려서 곱한다 (계단 없이 부드럽게)
       const mk = castWork['m' + n] || (castWork['m' + n] = (() => { const c = document.createElement('canvas'); c.width = c.height = n; return { c, g: c.getContext('2d') }; })()), kg = mk.g;
@@ -1916,7 +1918,7 @@ function boxGfx() { // 상자 하나의 3D 묶음과 재질 한 벌. 상자가 �
   const poseGroup = new THREE.Group(); scene.add(poseGroup);        // 상자 자세(눕히기·기울이기)
   const model = new THREE.Group(); model.scale.setScalar(UNIT); poseGroup.add(model);
   const matFront = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.FrontSide });
-  matFront.shadowSide = THREE.DoubleSide;
+  matFront.shadowSide = THREE.DoubleSide; matFront.userData.ppU = { value: new THREE.Vector4(0.4, 0.96, 0.8, 0.85) }; matFront.userData.ppW = { value: 0 };   // PP 반투명: 한 겹의 뿌연 정도 · 잉크가 가리는 정도 · 비껴 볼 때 더 뿌옇게 · 접힌 자리 백화
   const matBack = new THREE.MeshStandardMaterial({ color: 0xf4f3ef, roughness: 0.92, metalness: 0, side: THREE.BackSide });
   const matEdge = new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });   // 종이 단면
   const matLabel = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0, side: THREE.FrontSide, transparent: true, premultipliedAlpha: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -1931,8 +1933,9 @@ function boxGfx() { // 상자 하나의 3D 묶음과 재질 한 벌. 상자가 �
 let { poseGroup, model, matFront, matBack, matEdge, matLabel, embossU, bevelCanvas, bevelTex, bevelU } = boxGfx();
 /* ---------- 여러 상자 ---------- */
 const BOX_MAX = 6, DROP_TXT = [$('file-name').textContent, $('file-sub').innerHTML];
-const BOX_INPUTS = ['paper', 'paper-strength', 'paper-size', 'thick', 'bevel', 'emboss-depth', 'inside', 'finish', 'edge-mode', 'edge-color', 'inside-mode', 'inside-c1', 'inside-c2', 'inside-angle', 'gap', 'gap2', 'fold'];   // 상자마다 따로 기억하는 옵션 칸
-const BOX_INPUT_DEF = Object.fromEntries(BOX_INPUTS.map((id) => [id, $(id).value]));
+const BOX_INPUTS = ['paper', 'paper-strength', 'paper-size', 'thick', 'bevel', 'emboss-depth', 'inside', 'finish', 'edge-mode', 'edge-color', 'inside-mode', 'inside-c1', 'inside-c2', 'inside-angle', 'gap', 'gap2', 'fold', 'pp-op', 'pp-white'];   // 상자마다 따로 기억하는 옵션 칸
+const inGet = (id) => { const n = $(id); return n.type === 'checkbox' ? n.checked : n.value; }, inPut = (id, v) => { const n = $(id); if (n.type === 'checkbox') n.checked = !!v; else n.value = v; };   // 옵션 칸의 값 (스위치는 켜짐/꺼짐)
+const BOX_INPUT_DEF = Object.fromEntries(BOX_INPUTS.map((id) => [id, inGet(id)]));
 const SCENE_INPUTS = new Set(['ambient', 'bg', 'bg-color']);   // 장면 전체가 함께 쓰는 옵션 칸
 let boxSeq = 0, boxCur = { id: ++boxSeq, v: {} };   // 지금 고른 상자. 그 상태는 S와 위 변수들에 펼쳐져 있고, 다른 상자들은 각자의 기록(b.S, b.g, b.v …)에 접혀 있다
 const boxes = [boxCur];
@@ -1986,6 +1989,51 @@ const BEVEL_FRAG = `
 		normal = normalize( normal + normalize( vBevelT ) * bv.x + normalize( vBevelB ) * bv.y );
 	}
 `;
+/* PP 반투명 시트: 면 한 장을 앞뒤 구분 없이 뿌연 막 한 겹으로 그린다. 겹친 곳(날개·풀칠면·건너편 벽)은 막이 겹쳐 더 하얗게 보인다.
+   인쇄는 PP에 바로 찍은 것으로 본다: 잉크가 짙을수록 덜 비친다 (흰 종이 = 잉크 없음) */
+const PP_MAP = `
+#ifdef PP_SHEET
+	float ppRaw = clamp( 1.0 - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ), 0.0, 1.0 );
+	float ppDen = smoothstep( 0.0, 0.55, ppRaw );   // 잉크가 얹힌 정도
+	float ppDark = smoothstep( 0.0, 0.75, clamp( 1.0 - max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ), 0.0, 1.0 ) );   // 그 가운데 어두운(먹) 정도
+	float ppInk = mix( 0.58 * ppDen + 0.42 * ppDark, smoothstep( 0.012, 0.07, ppRaw ), ppW );   // 바로 찍으면 색 잉크는 비치고 먹은 거의 가린다. 흰색을 깔면 잉크가 있는 곳은 다 가린다
+	diffuseColor.rgb *= mix( vec3( 0.93, 0.955, 0.975 ), vec3( 1.0 ), max( ppDen, ppInk ) );
+#endif
+`;
+const PP_LIGHT = `
+#ifdef PP_SHEET
+	{ // 뒤에서 온 빛도 시트를 지나 퍼진다 (빛을 등진 면이 시커멓게 죽지 않게)
+		vec3 ppBack = vec3( 0.0 );
+		#if NUM_SPOT_LIGHTS > 0
+		for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) { IncidentLight ppL; getSpotLightInfo( spotLights[ i ], geometryPosition, ppL ); if ( ppL.visible ) ppBack += ppL.color * max( dot( - normal, ppL.direction ), 0.0 ); }
+		#endif
+		#if NUM_DIR_LIGHTS > 0
+		for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) ppBack += directionalLights[ i ].color * max( dot( - normal, directionalLights[ i ].direction ), 0.0 );
+		#endif
+		reflectedLight.directDiffuse += ppBack * BRDF_Lambert( material.diffuseColor ) * 0.8 * ( 1.0 - 0.75 * ppInk * ppW );
+	}
+#endif
+`;
+const PP_OUT = `
+#ifdef PP_SHEET
+	{
+		float ppA = ppU.x;
+		float ppNV = abs( dot( normalize( vViewPosition ), normal ) );
+		ppA += ( 1.0 - ppA ) * pow( 1.0 - ppNV, 2.0 ) * ppU.z;                                  // 비껴 볼수록 더 뿌옇다
+		vec2 ppB = texture2D( bevelMap, vBevelUv ).rg * 255.0 - 128.0;
+		float ppFold = clamp( length( ppB ) / 127.0, 0.0, 1.0 );
+		ppA += ( 1.0 - ppA ) * smoothstep( 0.0, 0.7, ppFold ) * ppU.w;                                           // 접힌 자리는 하얗게 일어난다
+		#ifdef USE_BUMPMAP
+			ppA *= 1.0 + ( texture2D( bumpMap, vBumpMapUv ).x - 0.5 ) * min( bumpScale / 0.004, 1.5 ) * 0.7;   // 샌딩 알갱이만큼 뿌연 정도가 고르지 않다
+		#endif
+		ppA = mix( clamp( ppA, 0.0, 1.0 ), 1.0, ppInk * mix( ppU.y, 1.0, ppW ) );
+		float ppS = dot( totalSpecular, vec3( 0.3333 ) );
+		float ppO = clamp( ppA + ppS, 0.0, 1.0 );
+		outgoingLight = ( totalDiffuse * ppA + totalSpecular ) / max( ppO, 1e-4 );                  // 번들거림은 막이 옅어도 그대로 얹힌다
+		diffuseColor.a = ppO;
+	}
+#endif
+`;
 function patchMaterial(m, bump, bevel = bump, eU = embossU, bU = bevelU) {   // eU, bU: 이 재질이 속한 상자의 값 (나중에 다른 상자를 골라도 바뀌지 않게 붙들어 둔다)
   m.onBeforeCompile = (sh) => {
     sh.uniforms.embossScale = eU;
@@ -1997,6 +2045,7 @@ function patchMaterial(m, bump, bevel = bump, eU = embossU, bU = bevelU) {   // 
     // 환경맵의 확산광 제거 → 인쇄 색이 뜨지 않고 반사만 남는다
     let f = sh.fragmentShader.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', ''));
     if (bump) f = f.replace('#include <bumpmap_pars_fragment>', '').replace('#include <metalnessmap_pars_fragment>', '#include <metalnessmap_pars_fragment>\n' + BUMP_CHUNK);
+    if (m.userData.ppU) { sh.uniforms.ppU = m.userData.ppU; sh.uniforms.ppW = m.userData.ppW; f = f.replace('#include <common>', '#include <common>\nuniform vec4 ppU; uniform float ppW;').replace('#include <map_fragment>', '#include <map_fragment>\n' + PP_MAP).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + PP_LIGHT).replace('#include <opaque_fragment>', PP_OUT + '\n#include <opaque_fragment>'); }
     sh.fragmentShader = f;
   };
 }
@@ -2025,7 +2074,7 @@ function lensClip() { // 원근감을 끈 동안: 아주 멀리서 보므로 앞
   if (!lensFlat) return; const d = camera.position.distanceTo(controls.target), R = Math.max(fitInfo.r, 1e-3) * 16, n = Math.max(d - R, d / 100), f = d + R;
   if (Math.abs(n - camera.near) > 1e-7 * d || Math.abs(f - camera.far) > 1e-7 * d) { camera.near = n; camera.far = f; camera.updateProjectionMatrix(); dirty = true; }
 }
-function tick() { controls.update(); lensClip(); syncPanelBox(); kgUpdate(); if (axisLock || !$('axis-guide').hasAttribute('hidden')) updateAxisGuide(); if (labelSel) updateLabelGizmo(); if (boxSel) updateBoxGizmo(); if (pivSel) updatePivGizmo(); if (seqUI.open) updateSeqGizmo(); for (const k of ['light', 'reflector']) { const lb = lightBalls[k]; if (lb && lb.svg.isConnected && !$('pop-' + k).hidden) lb.draw(); } if (castDirty && ground.visible) drawCastShadows(); if (dirty) { renderer.render(scene, camera); dirty = false; } if (rangeTick++ % 6 === 0) paintRanges(); requestAnimationFrame(tick); }
+function tick() { controls.update(); lensClip(); syncPanelBox(); kgUpdate(); if (axisLock || !$('axis-guide').hasAttribute('hidden')) updateAxisGuide(); if (labelSel) updateLabelGizmo(); if (boxSel) updateBoxGizmo(); if (pivSel) updatePivGizmo(); if (seqUI.open) updateSeqGizmo(); for (const k of ['light', 'reflector']) { const lb = lightBalls[k]; if (lb && lb.svg.isConnected && !$('pop-' + k).hidden) lb.draw(); } if (castDirty && ground.visible) drawCastShadows(); if (dirty) { drawScene(); dirty = false; } if (rangeTick++ % 6 === 0) paintRanges(); requestAnimationFrame(tick); }
 
 /* ---------- 조명 · 반사판 ---------- */
 let lightObjs = [], envRT = null, envTimer = 0;
@@ -2272,12 +2321,110 @@ function fluteTile(hex) { // 골판지 단면 한 골: 위아래 라이너와 �
   g.stroke();
   const t = canvasTexture(c, true); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; return t;
 }
+const PP_PAPER = '#eef2f5', ppOn = () => $('inside').value === 'pp', paperHex = () => (ppOn() ? PP_PAPER : $('inside').value);
+const ppBase = (t) => 0.04 + 0.88 * Math.pow(1 - Math.max(0, Math.min(100, +t || 0)) / 100, 1.6);   // 투명도 0~100% → 막 한 겹이 가리는 정도 0.92~0.04 (눈에 고르게 변하도록 굽힌 값)
+function ppMesh(o, on) { // 면 하나: PP일 때는 안쪽 면을 따로 그리지 않고, 깊이를 쓰지 않는 막으로 뒤에서 앞으로 겹쳐 그린다
+  o.back.visible = !on; o.front.castShadow = !on; o.front.receiveShadow = !on; o.front.renderOrder = on ? 5 : 0;
+  if (o.wall) { o.wall.receiveShadow = !on; o.wall.renderOrder = on ? 5 : 0; }
+  if (!on && o.pp) o.pp.visible = false;
+}
+/* 샌딩된 시트 너머는 흐리게 비친다: 시트에 붙어 있는 것(겹친 날개)은 또렷하고, 떨어져 있을수록(건너편 벽, 안에 든 물건, 바닥) 뭉개진다.
+   한 장면을 두 번 그린다. ① 카메라 쪽을 보는 PP 면만 빼고 따로 그려 둔다(ppRT) ② 화면에는 다 그리되, 카메라 쪽 PP 면의 자리에는 먼저 ①을 거리만큼 흐려서 깔고 그 위에 뿌연 막을 얹는다 */
+const PP_SPREAD = 0.08;   // 시트가 빛을 퍼뜨리는 정도 (떨어진 거리에 대한 번짐 반지름의 비)
+let ppRT = null;
+const ppBU = { tBack: { value: null }, tDepth: { value: null }, res: { value: new THREE.Vector2(1, 1) }, nf: { value: new THREE.Vector2(0.1, 10) }, pxw: { value: 1 }, dmax: { value: 1 }, spread: { value: PP_SPREAD } };
+const ppBackMat = new THREE.ShaderMaterial({
+  uniforms: ppBU, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.NoBlending,
+  vertexShader: 'varying float vZ;\nvoid main() {\n\tvec4 mv = modelViewMatrix * vec4( position, 1.0 );\n\tvZ = - mv.z;\n\tgl_Position = projectionMatrix * mv;\n}',
+  fragmentShader: `
+uniform sampler2D tBack; uniform sampler2D tDepth; uniform vec2 res; uniform vec2 nf; uniform float pxw; uniform float dmax; uniform float spread;
+varying float vZ;
+float ppViewZ( float d ) { float z = d * 2.0 - 1.0; return 2.0 * nf.x * nf.y / ( nf.y + nf.x - z * ( nf.y - nf.x ) ); }
+void main() {
+	vec2 uv = gl_FragCoord.xy / res;
+	float dist = clamp( ppViewZ( texture2D( tDepth, uv ).x ) - vZ, 0.0, dmax );
+	float r = min( dist * spread * pxw / max( vZ, 1e-6 ), 0.075 * res.y );                       // 번짐 반지름 (화면 점)
+	float lod = max( log2( max( r * 0.45, 1.0 ) ), 0.0 );
+	vec4 acc = vec4( 0.0 );
+	for ( int i = 0; i < 28; i ++ ) {
+		float t = ( float( i ) + 0.5 ) / 28.0, a = float( i ) * 2.399963;
+		acc += textureLod( tBack, uv + vec2( cos( a ), sin( a ) ) * sqrt( t ) * r / res, lod );
+	}
+	gl_FragColor = acc / 28.0;
+	#include <colorspace_fragment>
+}`,
+});
+const ppV = new THREE.Vector3(), ppN = new THREE.Vector3(), ppSz = new THREE.Vector2();
+const ppBoxes = () => boxes.filter((b) => (b === boxCur ? $('inside').value : b.inputs && b.inputs.inside) === 'pp' && (b === boxCur ? poseGroup : b.g.poseGroup).visible);
+function drawScene() { // 화면을 그리는 곳은 모두 여기를 거친다
+  const list = ppBoxes(); if (!list.length) { renderer.render(scene, camera); return; }
+  scene.updateMatrixWorld(); camera.updateMatrixWorld();
+  const hidden = [], mats = [], cam = camera.position, gp = (b) => (b === boxCur ? poseGroup : b.g.poseGroup).position;
+  list.sort((a, b) => gp(b).distanceToSquared(cam) - gp(a).distanceToSquared(cam));   // 먼 상자부터
+  list.forEach((b, bi) => {
+    const cur = b === boxCur, fo = cur ? faceObjs : b.v.faceObjs, labels = cur ? S.labels : b.S.labels, nearOf = new Map(), F = [];
+    mats.push(cur ? matFront : b.g.matFront, cur ? matEdge : b.g.matEdge);
+    for (const [id, o] of fo) {
+      const g = o.front.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+      const e = o.front.matrixWorld.elements, c = g.boundingSphere.center.clone().applyMatrix4(o.front.matrixWorld), n = new THREE.Vector3(e[8], e[9], e[10]).normalize(), toCam = n.dot(ppV.copy(cam).sub(c));
+      F.push({ id, o, c, n: toCam < 0 ? n.negate() : n, near: toCam > 0, d: c.distanceToSquared(cam), r: g.boundingSphere.radius * o.front.matrixWorld.getMaxScaleOnAxis() });   // near = 인쇄면(바깥)이 카메라를 보는 면. n은 카메라 쪽을 보게 맞춘 법선
+    }
+    /* 뒤에서 앞으로 그리는 순서. 면의 가운데까지의 거리로만 정하면 서로 붙어 있는 면(벽과 그 안쪽에 겹친 날개)의 앞뒤가 뒤바뀌곤 한다:
+       나란한 면끼리는 어느 쪽 평면이 카메라에 더 가까운지로 정한다 */
+    F.sort((a, b) => b.d - a.d);
+    for (let pass = 0; pass < F.length; pass++) { let moved = false;
+      for (let j = 1; j < F.length; j++) for (let i = 0; i < j; i++) { const a = F[i], b = F[j];   // 지금 순서로는 a를 먼저(뒤에) 그린다
+        if (Math.abs(a.n.dot(b.n)) < 0.97) continue; const dv = ppV.copy(b.c).sub(a.c), s = dv.dot(a.n); if (Math.abs(s) < 1e-5 || Math.abs(s) > 0.08) continue;   // 나란하고 가까이 겹친 면만
+        if (dv.lengthSq() - s * s > (a.r + b.r) * (a.r + b.r)) continue;
+        if (s < 0) { F.splice(j, 1); F.splice(i, 0, b); moved = true; break; }   // b의 평면이 더 뒤다: a보다 먼저 그린다
+      }
+      if (!moved) break; }
+    F.forEach(({ id, o, near }, i) => {
+      nearOf.set(id, near); const g = o.front.geometry, ro = (near ? 5.4 : 5) + bi * 0.01 + i * 1e-4;
+      o.front.renderOrder = ro; if (o.wall) o.wall.renderOrder = ro;
+      if (!o.pp) { o.pp = new THREE.Mesh(g, ppBackMat); o.pp.matrixAutoUpdate = false; o.pp.frustumCulled = false; o.pp.renderOrder = 5.2; o.front.parent.add(o.pp); }
+      o.pp.matrix.copy(o.front.matrix); o.pp.matrixWorld.copy(o.front.matrixWorld); o.pp.visible = false;
+      if (near) { hidden.push(o.front, o.pp); if (o.wall) hidden.push(o.wall); }
+    });
+    for (const L of labels || []) { if (!L.rt) continue; for (const [id, me] of L.rt.meshes) { const near = nearOf.get(id) !== false; me.renderOrder = near ? 5.6 : 5.1; if (near) hidden.push(me); } if (L.rt.bridge) { L.rt.bridge.renderOrder = 5.6; hidden.push(L.rt.bridge); } }
+  });
+  for (const h of hiObjs) hidden.push(h.obj); hidden.push(gizmoGroup);
+  // ① 카메라 쪽 PP 면을 뺀 장면
+  renderer.getDrawingBufferSize(ppSz);
+  if (!ppRT) {
+    const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+    ppRT = new THREE.WebGLRenderTarget(ppSz.x, ppSz.y, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthTexture: new THREE.DepthTexture(ppSz.x, ppSz.y) });
+    ppBU.tBack.value = ppRT.texture; ppBU.tDepth.value = ppRT.depthTexture;
+  } else if (ppRT.width !== ppSz.x || ppRT.height !== ppSz.y) ppRT.setSize(ppSz.x, ppSz.y);
+  const vis = hidden.map((m) => m.visible); for (const m of hidden) m.visible = false; for (const m of mats) m.depthWrite = true;   // 건너편 면까지의 거리를 재려고 여기서만 깊이를 쓴다
+  renderer.setRenderTarget(ppRT); renderer.render(scene, camera); renderer.setRenderTarget(null);
+  hidden.forEach((m, i) => { m.visible = vis[i]; }); for (const m of mats) m.depthWrite = false;
+  for (const b of list) for (const o of (b === boxCur ? faceObjs : b.v.faceObjs).values()) o.pp.visible = o.front.renderOrder > 5.3;
+  // ② 화면
+  ppBU.res.value.copy(ppSz); ppBU.nf.value.set(camera.near, camera.far); ppBU.pxw.value = ppSz.y * camera.projectionMatrix.elements[5] * 0.5; ppBU.dmax.value = Math.max(fitInfo.r, 1e-3) * 2.2;
+  const au = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.render(scene, camera); renderer.shadowMap.autoUpdate = au;
+}
+function applyPP() {
+  const on = ppOn(), a = ppBase($('pp-op').value);
+  $('pp-row').hidden = $('pp-white-row').hidden = !on; $('pp-op-out').textContent = $('pp-op').value + '%';
+  matFront.userData.ppU.value.x = a; matFront.userData.ppW.value = $('pp-white').checked ? 1 : 0;
+  if (on !== ('PP_SHEET' in matFront.defines)) { if (on) matFront.defines.PP_SHEET = ''; else delete matFront.defines.PP_SHEET; matFront.needsUpdate = true; }
+  matFront.side = on ? THREE.DoubleSide : THREE.FrontSide; matFront.transparent = on; matFront.depthWrite = !on;
+  matEdge.transparent = on; matEdge.depthWrite = !on; matEdge.opacity = on ? Math.min(1, a + 0.35) : 1; matEdge.needsUpdate = true;
+  for (const o of faceObjs.values()) ppMesh(o, on);
+  if (!on) S.labels.forEach((L, i) => { if (!L.rt) return; for (const me of L.rt.meshes.values()) me.renderOrder = 2 + i; if (L.rt.bridge) L.rt.bridge.renderOrder = 2 + i; });
+  castDirty = true; dirty = true;
+}
+function boxPP(b) { // 바닥 그림자의 짙기: PP 상자는 빛이 지나가는 만큼 옅다
+  const cur = b === boxCur, kind = cur ? $('inside').value : b.inputs && b.inputs.inside; if (kind !== 'pp') return 1;
+  return 0.22 + 0.6 * ppBase(cur ? $('pp-op').value : b.inputs['pp-op']);
+}
 function applyEdge() {
-  const E = S.edge, paper = $('inside').value;
+  const E = S.edge, paper = paperHex();
   if (matEdge.map) { matEdge.map.dispose(); matEdge.map = null; }
   if (E.mode === 'flute') { matEdge.map = fluteTile(E.color); matEdge.color.set('#ffffff'); }
   else if (E.mode === 'color') matEdge.color.set(E.color);
-  else matEdge.color.set(paper).multiplyScalar(0.9);
+  else matEdge.color.set(paper).multiplyScalar(ppOn() ? 1 : 0.9);
   matEdge.needsUpdate = true; dirty = true;
 }
 function syncEdgeUI() {
@@ -2289,7 +2436,7 @@ function syncEdgeUI() {
 }
 /* ---------- 안쪽 면: 양면 인쇄 / 종이 색 / 단색 / 그라데이션 ---------- */
 function applyInside() {
-  const I = S.inside, paper = $('inside').value;
+  const I = S.inside, paper = paperHex();
   if (matBack.map) { matBack.map.dispose(); matBack.map = null; }
   const mode = I.mode === 'print' && !S.insideCanvas ? 'paper' : I.mode;
   if (mode === 'print') { const t = canvasTexture(S.insideCanvas, true); t.channel = 2; matBack.map = t; matBack.color.set('#ffffff'); }
@@ -2302,7 +2449,7 @@ function applyInside() {
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
     const t = canvasTexture(c, true); t.channel = 3; matBack.map = t; matBack.color.set('#ffffff');
   } else matBack.color.set(mode === 'solid' ? I.c1 : paper);
-  applyEdge();
+  applyEdge(); applyPP();
   matBack.needsUpdate = true; dirty = true;
 }
 function syncInsideUI() {
@@ -2323,7 +2470,7 @@ function queueTextures() { clearTimeout(texTimer); texTimer = setTimeout(() => {
 
 /* ---------- 종이 질감 (요철) ---------- */
 const PAPER_HEIGHT = 0.004;   // 질감 세기 100%일 때 요철 높이 (world 단위, 0.4mm)
-const PAPER_MM = { fine: 14, felt: 36, linen: 12, laid: 16, kraft: 30, custom: 30 }; // 무늬 한 장이 차지하는 실제 크기
+const PAPER_MM = { fine: 14, felt: 36, linen: 12, laid: 16, kraft: 30, frost: 7, custom: 30 }; // 무늬 한 장이 차지하는 실제 크기
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function tileNoise(n, cells, rnd) { // 이어 붙여도 경계가 안 보이는 노이즈
   const g = new Float32Array(cells * cells); for (let i = 0; i < g.length; i++) g[i] = rnd();
@@ -2339,6 +2486,7 @@ function paperTile(type) {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const i = y * n + x; let v = 0.5;
     if (type === 'fine') v += (B[i] - 0.5) * 0.55 + (C[i] - 0.5) * 0.55;
+    else if (type === 'frost') v += (B[i] - 0.5) * 0.5 + (A[i] - 0.5) * 0.22 + (C[i] - 0.5) * 0.08;   // PP 시트의 샌딩 면: 아주 잔 알갱이
     else if (type === 'felt') v += (D[i] - 0.5) * 0.8 + (A[i] - 0.5) * 0.5 + (B[i] - 0.5) * 0.2;
     else if (type === 'linen') v += 0.2 * Math.sin((TAU * 24 * x) / n) + 0.2 * Math.sin((TAU * 24 * y) / n) + (B[i] - 0.5) * 0.3;
     else if (type === 'laid') v += 0.3 * Math.sin((TAU * 20 * y) / n) + 0.07 * Math.sin((TAU * 2 * x) / n) + (C[i] - 0.5) * 0.2;
@@ -2497,7 +2645,7 @@ function refreshSeal() { // 달라졌으면 true (면을 다시 만들어야 한
 }
 function buildMeshes() {
   refreshSeal();
-  for (const o of faceObjs.values()) { o.front.geometry.dispose(); if (o.wall) o.wall.geometry.dispose(); model.remove(o.front, o.back); if (o.wall) model.remove(o.wall); if (o.label) model.remove(o.label); }
+  for (const o of faceObjs.values()) { o.front.geometry.dispose(); if (o.wall) o.wall.geometry.dispose(); model.remove(o.front, o.back); if (o.wall) model.remove(o.wall); if (o.label) model.remove(o.label); if (o.pp) model.remove(o.pp); }
   faceObjs = new Map();
   if (!S.struct) return;
   const t = thickPt();
@@ -2548,6 +2696,7 @@ function buildMeshes() {
     }
     for (const m of [o.front, o.back, o.wall, o.label]) { if (!m) continue; m.matrixAutoUpdate = false; m.receiveShadow = true; m.frustumCulled = false; model.add(m); }
     o.front.castShadow = true; if (o.label) o.label.renderOrder = 2;
+    if (ppOn()) ppMesh(o, true);
     faceObjs.set(f.id, o);
   }
   for (const L of S.labels) buildLabelMeshes(L);
@@ -2691,25 +2840,31 @@ function bottomFace(M1, q) { // 조립해서 지금 자세로 놓았을 때 바�
   return C.filter((x) => x.y < lowY + 3).sort((a, b) => b.area - a.area)[0].id;
 }
 function worldBox(t, collect) { // 접힘 정도 t에서, 자세까지 적용한 뒤의 크기 (world 단위). collect를 주면 면마다 꼭짓점도 모은다
-  // 접는 동안 바닥에 깔리는 면은 조립된 자리에서 움직이지 않고, 나머지가 그 면을 기준으로 펼쳐지고 접힌다
   /* 접는 각도를 손으로 바꿨을 때: 기준 면(가장 넓은 면)이 아니라 바닥에 깔린 면이 제자리에 있고 나머지가 움직인다.
      (눕혀 놓은 상자의 뚜껑 선을 펴면 몸통이 들리는 것이 아니라 뚜껑이 열린다.) 기본 각도로 조립한 모양(R)을 놓는 자리의 기준으로 삼는다 */
   const raw = foldAt(1), q = poseQuat(), v = new THREE.Vector3(), R = S.over.size ? computeFold(S.struct, S.auto, 1) : raw, B = bottomFace(R, q);
   let M1 = raw; if (R !== raw) { const G = m4mulL(R.get(B), m4invRigid(raw.get(B))); M1 = new Map(); for (const [id, m] of raw) M1.set(id, m4mulL(G, m)); }
   const fb = foldedBox(R), c = [0, 1, 2].map((k) => (fb.lo[k] + fb.hi[k]) / 2);
   let M = M1;
-  if (t < 1) { const Mt = foldAt(t), G = m4mulL(M1.get(B), m4invRigid(Mt.get(B))); M = new Map(); for (const [id, m] of Mt) M.set(id, m4mulL(G, m)); }
+  if (t < 1) {
+    /* 접고 펴는 동안 정면(기준 면)은 조립된 자리와 방향 그대로 있고, 나머지가 그 둘레로 펴지고 접힌다.
+       펼친 종이는 그 면의 평면에 놓인 채로 상자와 똑같이 돌리고 옮길 수 있다 (세워 두든 눕히든 뒤집든 자세가 정한다). 저절로 눕거나 뒤집히지 않는다 */
+    const Mt = foldAt(t), A = Mt.has(S.struct.rootId) ? S.struct.rootId : B, G = m4mulL(M1.get(A), m4invRigid(Mt.get(A)));
+    M = new Map(); for (const [id, m] of Mt) M.set(id, m4mulL(G, m));
+  }
+  const off = (thickPt() + 0.12) * UNIT, nv = new THREE.Vector3();
   const ext = (MM, col) => {
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (const f of S.struct.faces) { const m = MM.get(f.id), poly = col ? [] : null; if (poly) col.push(poly); for (const p of f.outer) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; let low = Infinity;   // low = 안쪽 면까지 친 가장 낮은 높이
+    for (const f of S.struct.faces) { const m = MM.get(f.id), poly = col ? [] : null, ny = nv.set(m[8], m[9], m[10]).applyQuaternion(q).y, back = ny * off * Math.max(0, Math.min(1, (ny - 0.3) / 0.4)); /* 인쇄면이 위를 보고 누운 면만 (세워진 면은 그대로) */ if (poly) col.push(poly); for (const p of f.outer) {
       const w = m4apply(m, p[0], p[1]); v.set((w[0] - c[0]) * UNIT, (w[1] - c[1]) * UNIT, (w[2] - c[2]) * UNIT).applyQuaternion(q);
       if (poly) poly.push([v.x, v.y, v.z]);
       if (v.x < lo[0]) lo[0] = v.x; if (v.x > hi[0]) hi[0] = v.x; if (v.y < lo[1]) lo[1] = v.y; if (v.y > hi[1]) hi[1] = v.y; if (v.z < lo[2]) lo[2] = v.z; if (v.z > hi[2]) hi[2] = v.z;
+      if (v.y - back < low) low = v.y - back;
     } }
-    return { lo, hi };
+    return { lo, hi, low };
   };
   const cur = ext(M, collect), asm = M === M1 ? cur : ext(M1, null), ref = R === raw ? asm : ext(R, null);   // asm = 조립된 모양, ref = 놓는 자리의 기준 (기본 각도로 조립한 모양: 각도를 바꿔도 자리가 밀리지 않는다)
-  return { M, c, q, lo: cur.lo, hi: cur.hi, ref, low: Math.min(asm.lo[1], cur.lo[1]) };
+  return { M, c, q, lo: cur.lo, hi: cur.hi, ref, low: cur.low };   // 지금 모양의 가장 낮은 점이 바닥에 닿는다
 }
 function updateFold() {
   if (!S.struct || !S.struct.faces.length) return;
@@ -2760,8 +2915,8 @@ function footRect(polys, thr) { // 바닥에 닿았거나 아주 가까운(높�
 }
 function fitCamera(view, tAlso) { // tAlso를 주면 그 접힘 정도의 모양까지 한 화면에 담는다 (접는 과정을 재생할 때 0)
   if (!S.struct || !S.struct.faces.length) return;
-  const a = worldBox(1), b = worldBox(tAlso ?? S.t);
-  const lo = [0, 1, 2].map((k) => Math.min(a.lo[k], b.lo[k])), hi = [0, 1, 2].map((k) => Math.max(a.hi[k], b.hi[k]));   // 둘 다 같은 기준(조립된 모양의 가운데)에서 잰 값
+  const a = worldBox(1), b = worldBox(tAlso ?? S.t), dy = a.low - b.low;   // 두 모양이 바닥에 놓이는 높이의 차이만큼 맞춘다
+  const lo = [0, 1, 2].map((k) => Math.min(a.lo[k], b.lo[k] + (k === 1 ? dy : 0))), hi = [0, 1, 2].map((k) => Math.max(a.hi[k], b.hi[k] + (k === 1 ? dy : 0)));   // 둘 다 같은 기준(조립된 모양의 가운데)에서 잰 값
   const sx = hi[0] - lo[0], sy = hi[1] - lo[1], sz = hi[2] - lo[2];
   const lift = S.pos.y || 0;   // 바닥에서 띄운 높이: 바닥부터 상자 위까지를 화면에 담는다
   let r = Math.hypot(sx, sy + lift, sz) / 2, th = sy + lift, tx = S.pos.x + (lo[0] + hi[0]) / 2 - (a.ref.lo[0] + a.ref.hi[0]) / 2, tz = S.pos.z + (lo[2] + hi[2]) / 2 - (a.ref.lo[2] + a.ref.hi[2]) / 2;
@@ -4745,7 +4900,7 @@ function boxStash() { // 지금 고른 상자의 상태를 그 상자의 기록�
   b.pose = { base: pose.base.clone(), rx: pose.rx, ry: pose.ry, rz: pose.rz };
   b.g = { poseGroup, model, matFront, matBack, matEdge, matLabel, embossU, bevelCanvas, bevelTex, bevelU };
   b.v = { faceObjs, castPolys, sealMap, sealKey, bevelKey, lastM };
-  b.inputs = Object.fromEntries(BOX_INPUTS.map((id) => [id, $(id).value]));
+  b.inputs = Object.fromEntries(BOX_INPUTS.map((id) => [id, inGet(id)]));
   b.warn = $('warn').hidden ? '' : $('warn').textContent;
 }
 function boxLoad(b) { // 기록해 둔 상자를 펼쳐 '지금 고른 상자'로 삼는다
@@ -4754,7 +4909,7 @@ function boxLoad(b) { // 기록해 둔 상자를 펼쳐 '지금 고른 상자'�
   pose.base.copy(b.pose.base); pose.rx = b.pose.rx; pose.ry = b.pose.ry; pose.rz = b.pose.rz;
   ({ poseGroup, model, matFront, matBack, matEdge, matLabel, embossU, bevelCanvas, bevelTex, bevelU } = b.g);
   ({ faceObjs, castPolys, sealMap, sealKey, bevelKey, lastM } = b.v);
-  for (const id of BOX_INPUTS) if (id in b.inputs) $(id).value = b.inputs[id];
+  for (const id of BOX_INPUTS) if (id in b.inputs) inPut(id, b.inputs[id]);
   setWarn(b.warn || ''); boxCur = b;
 }
 function boxLeave() { // 다른 상자로 넘어가기 전에: 재생·선택·순서 창처럼 이 상자에 걸려 있던 것을 푼다
@@ -4766,7 +4921,7 @@ function boxRefresh() { // 왼쪽 패널과 옵션 창을 지금 고른 상자�
   $('paper-strength-out').textContent = v('paper-strength') + '%'; $('paper-size-out').textContent = v('paper-size') + '%'; $('emboss-depth-out').textContent = v('emboss-depth') + '%';
   $('thick-out').textContent = (+v('thick')).toFixed(1) + 'mm'; $('bevel-out').textContent = (+v('bevel')).toFixed(1) + 'mm'; $('gap2-out').textContent = (+v('gap2')).toFixed(1) + 'mm';
   $('inside-angle-out').textContent = v('inside-angle') + '°'; $('fold-out').textContent = v('fold') + '%';
-  $('paper-file-row').style.display = v('paper') === 'custom' ? '' : 'none';
+  $('paper-file-row').style.display = v('paper') === 'custom' ? '' : 'none'; $('pp-row').hidden = $('pp-white-row').hidden = !ppOn(); $('pp-op-out').textContent = v('pp-op') + '%';
   $('gap-row').hidden = S.example || !S.struct || !!S.struct.faces.length;
   $('side-box').hidden = !S.twin;
   renderLayerUI(); renderColorUI(); syncInsideUI(); syncEdgeUI(); renderMap(); renderLabelTiles(); syncLabelUI(); updateLabelGizmo(); updateChips(); renderSeq(); renderBoxTiles(); updateBoxGizmo(); syncBoxVis();
@@ -4886,7 +5041,7 @@ function boxDuplicate(src) { // 상자를 똑같이 하나 더 만들어 옆에 
   for (const k of Object.keys(S)) if (!SCENE_KEYS.has(k)) delete S[k];
   Object.assign(S, boxCopyState(src.S)); S.off = false;   // 숨긴 상자를 복사해도 새 상자는 보이게 놓는다
   pose.base.copy(src.pose.base); pose.rx = src.pose.rx; pose.ry = src.pose.ry; pose.rz = src.pose.rz;
-  for (const id of BOX_INPUTS) if (id in src.inputs) $(id).value = src.inputs[id];
+  for (const id of BOX_INPUTS) if (id in src.inputs) inPut(id, src.inputs[id]);
   setEmboss(); applyInside(); applyTextures(); buildMeshes(); applyPaper(); updateFold(); for (const L of S.labels) refreshWrap(L);
   boxPlaceNew(); fitCamera('fit'); boxRefresh(); setBoxSel(true); histPush({ op: 'add' });
   say('상자를 하나 더 놓았습니다');
@@ -5057,7 +5212,7 @@ async function exportPng() {
   for (const h of hiObjs) h.obj.visible = false;                // 선택 표시도 찍지 않는다
   if (!$('exp-pbg').checked) scene.background = null;   // '배경'을 끄면 투명하게
   renderer.setPixelRatio(1); renderer.setSize(Math.round(w * k), Math.round(h * k), false);
-  renderer.render(scene, camera);
+  drawScene();
   const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
   for (const h of hiObjs) h.obj.visible = true;
   scene.background = bgPrev; gizmoGroup.visible = gz; ground.visible = gv; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); dirty = true;
@@ -5135,7 +5290,7 @@ async function exportPsd() {
   await busy('PSD를 만드는 중…');
   const bgPrev = scene.background, pr = renderer.getPixelRatio(), gz = gizmoGroup.visible, gv = ground.visible, noBg = !$('exp-bg').checked || !bgPrev, sh = $('exp-sh').checked, smAuto = renderer.shadowMap.autoUpdate;   // 빼기로 한 것은 레이어도 만들지 않고 합친 그림에서도 뺀다
   const live = boxes.filter((b) => !boxState(b).off), grp = (b) => (b === boxCur ? poseGroup : b.g.poseGroup), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cg = cv.getContext('2d', { willReadFrequently: true });
-  const shoot = () => { renderer.render(scene, camera); cg.clearRect(0, 0, W, H); cg.drawImage(canvas, 0, 0); return cg.getImageData(0, 0, W, H); };   // 지금 켜 둔 것만 찍어 낱낱의 점으로 읽는다
+  const shoot = () => { drawScene(); cg.clearRect(0, 0, W, H); cg.drawImage(canvas, 0, 0); return cg.getImageData(0, 0, W, H); };   // 지금 켜 둔 것만 찍어 낱낱의 점으로 읽는다
   const names = live.map((b) => { const st = boxState(b); return st.example ? sampleName(st.sample) : (st.fileName || '상자').replace(/\.[^.]+$/, ''); });
   let blob = null;
   try {
@@ -5153,7 +5308,7 @@ async function exportPsd() {
     for (const { b, i } of order) {
       let lit = null;
       if (inner) { // 모든 상자로 그림자 지도를 만든 뒤 그 지도를 붙들어 둔 채 이 상자만 찍는다 → 다른 상자의 그림자를 받은 모습 (가려지지는 않은)
-        for (const o of live) grp(o).visible = true; renderer.shadowMap.autoUpdate = true; renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera);
+        for (const o of live) grp(o).visible = true; renderer.shadowMap.autoUpdate = true; renderer.shadowMap.needsUpdate = true; drawScene();
         renderer.shadowMap.autoUpdate = false; for (const o of live) grp(o).visible = o === b; lit = shoot(); renderer.shadowMap.autoUpdate = true; renderer.shadowMap.needsUpdate = true; await wait();
       }
       for (const o of live) grp(o).visible = o === b; const alone = shoot(), L = psdLayer(live.length > 1 ? `상자 ${i + 1} · ${names[i]}` : names[i], 'Box ' + (i + 1), alone, W, H); grp(b).visible = false;
@@ -5487,7 +5642,8 @@ $('paper-file').addEventListener('change', async (e) => {
   } catch (err) { console.error(err); setWarn('질감 이미지를 읽지 못했습니다. PNG나 JPG 파일을 올려 주세요.'); }
 });
 const setInside = () => applyInside();
-$('inside').addEventListener('change', applyInside);
+$('inside').addEventListener('change', () => { if (ppOn() && $('paper').value === 'none') { $('paper').value = 'frost'; applyPaper(); } applyInside(); });   // PP를 고르면 샌딩 질감을 같이 깐다 (매끈하게로 두었을 때만)
+$('pp-op').addEventListener('input', applyPP); $('pp-white').addEventListener('change', applyPP);
 $('inside-mode').addEventListener('change', (e) => { S.inside.mode = e.target.value; S.inside.auto = false; syncInsideUI(); applyInside(); });
 $('inside-c1').addEventListener('input', (e) => { S.inside.c1 = e.target.value; applyInside(); });
 $('inside-c2').addEventListener('input', (e) => { S.inside.c2 = e.target.value; applyInside(); });
@@ -6021,7 +6177,7 @@ $('export').addEventListener('click', (e) => { if (e.isTrusted) keyFlash([[['Ctr
 $('edit-undo').addEventListener('click', (e) => { if (e.isTrusted) keyFlash([[['Ctrl', 'Z'], '되돌리기'], [['Ctrl', 'Shift', 'Z'], '다시 하기']]); });
 
 resize(); applyBg(); setEmboss(); syncInsideUI(); applyInside(); syncEdgeUI(); buildEnv(); syncLights(); renderLightUI('light'); renderLightUI('reflector'); loadExample(); tick();
-window.__app = { useSample, samples: SAMPLES.map((x) => x.id), keyGuide: () => ({ on: kgOn, list: kgList.map((it) => it.keys.join('+') + '=' + it.text), down: [...kgDown] }), editState: () => ({ sel: [...editSel], img: imgSel, focus: editFocus, join: editJoin, view: editView && { ...editView }, chains: editChains.map((c, i) => ({ kind: c.kind, n: c.ids.length, hinge: hingeOfChain(i) })) }), select, gizHits: (x, y) => { const r = canvas.getBoundingClientRect(); pickRay.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera); return JSON.stringify(pickRay.intersectObjects(gizmoGroup.children.filter((o) => o.userData && o.userData.kind), false).map((h) => [h.object.userData.kind, h.object.userData.idx, +h.distance.toFixed(3)])); }, gizmoShown: () => gizmoGroup.visible, pivot: () => S.pivot, pivSel: () => pivSel, pivScreen: () => { const p = pivotOf().project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, reflDist: (i) => distOf(S.reflectors[i]), reflScreen: (i) => { const L = S.reflectors[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, lightDist: (i) => distOf(S.lights[i]), gfx: () => ({ poseGroup, model }), tuck: () => [...tuckMap()].map(([k, v]) => [k, +(v * PT2MM).toFixed(2)]), multi: () => [...multi].map((b) => b.id), multiToggle, multiSet, boxPos: (b) => { const st = boxState(b), p = b === boxCur ? pose : b.pose; return { id: b.id, x: st.pos.x, y: st.pos.y || 0, z: st.pos.z, q: (b === boxCur ? poseQuat() : new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx * D2R, p.ry * D2R, p.rz * D2R, 'YXZ')).multiply(p.base)).toArray().map((v) => +v.toFixed(4)), g: b.g ? b.g.poseGroup.position.toArray().map((v) => +v.toFixed(4)) : null }; }, lens: () => ({ flat: lensFlat, fov: camera.fov, near: camera.near, far: camera.far, d: camera.position.distanceTo(controls.target), r: fitInfo.r, min: controls.minDistance, max: controls.maxDistance }), setLens, lightScreen: (i) => { const L = S.lights[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, limbo, sceneBoxes: () => scene.children.filter((o) => o.isGroup && o.children.some((c) => c.isGroup && Math.abs(c.scale.x - UNIT) < 1e-9)).length, boxDuplicate, poseQ: () => poseGroup.quaternion.toArray(), modelN: () => model.children.length, boxes, castNow: () => castPolys, updateFold, boxCur: () => boxCur, project: (c) => { const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3(c[0], c[1], c[2]).project(camera); return [(v.x * 0.5 + 0.5) * r.width + r.left, (-v.y * 0.5 + 0.5) * r.height + r.top]; }, boxUse, boxRemove, addBoxFile, boxState, hist, histGo, labelSelected: () => labelSel, boxSelected: () => boxSel, boxAt, faceObjs, fo: () => faceObjs, cast: () => castLayers, core: { extractStrokes, bandCentre, bandLike, ringCentre, buildStructure }, fillStrokes, lastM: () => lastM, effAngles, seqSteps, seqUI, setSeqOpen, autoSteps, hingeScreen, sealMap: () => sealMap, surfaceAt, wrapToWorld, S, pose, fitCamera, setPose, posePreset, faceToward, loadLabel, setMapMode, computeWrap, refreshWrap, renderMap, scene, camera, renderer, THREE, hemi, matFront, matLabel, model, poseGroup, controls, camera, castStat, autoPickDieline, extraSheets }; // 점검용
+window.__app = { ppBU, mats: () => ({ matFront, matEdge }), redraw: () => { dirty = true; }, useSample, samples: SAMPLES.map((x) => x.id), keyGuide: () => ({ on: kgOn, list: kgList.map((it) => it.keys.join('+') + '=' + it.text), down: [...kgDown] }), editState: () => ({ sel: [...editSel], img: imgSel, focus: editFocus, join: editJoin, view: editView && { ...editView }, chains: editChains.map((c, i) => ({ kind: c.kind, n: c.ids.length, hinge: hingeOfChain(i) })) }), select, gizHits: (x, y) => { const r = canvas.getBoundingClientRect(); pickRay.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera); return JSON.stringify(pickRay.intersectObjects(gizmoGroup.children.filter((o) => o.userData && o.userData.kind), false).map((h) => [h.object.userData.kind, h.object.userData.idx, +h.distance.toFixed(3)])); }, gizmoShown: () => gizmoGroup.visible, pivot: () => S.pivot, pivSel: () => pivSel, pivScreen: () => { const p = pivotOf().project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, reflDist: (i) => distOf(S.reflectors[i]), reflScreen: (i) => { const L = S.reflectors[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, lightDist: (i) => distOf(S.lights[i]), gfx: () => ({ poseGroup, model }), tuck: () => [...tuckMap()].map(([k, v]) => [k, +(v * PT2MM).toFixed(2)]), multi: () => [...multi].map((b) => b.id), multiToggle, multiSet, boxPos: (b) => { const st = boxState(b), p = b === boxCur ? pose : b.pose; return { id: b.id, x: st.pos.x, y: st.pos.y || 0, z: st.pos.z, q: (b === boxCur ? poseQuat() : new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx * D2R, p.ry * D2R, p.rz * D2R, 'YXZ')).multiply(p.base)).toArray().map((v) => +v.toFixed(4)), g: b.g ? b.g.poseGroup.position.toArray().map((v) => +v.toFixed(4)) : null }; }, lens: () => ({ flat: lensFlat, fov: camera.fov, near: camera.near, far: camera.far, d: camera.position.distanceTo(controls.target), r: fitInfo.r, min: controls.minDistance, max: controls.maxDistance }), setLens, lightScreen: (i) => { const L = S.lights[i], p = dirOf(L).multiplyScalar(fitInfo.r * 1.7 * distOf(L)).add(pivotOf()).project(camera), r = renderer.domElement.getBoundingClientRect(); return [(p.x * 0.5 + 0.5) * r.width + r.left, (-p.y * 0.5 + 0.5) * r.height + r.top]; }, limbo, sceneBoxes: () => scene.children.filter((o) => o.isGroup && o.children.some((c) => c.isGroup && Math.abs(c.scale.x - UNIT) < 1e-9)).length, boxDuplicate, poseQ: () => poseGroup.quaternion.toArray(), modelN: () => model.children.length, boxes, castNow: () => castPolys, updateFold, boxCur: () => boxCur, project: (c) => { const r = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3(c[0], c[1], c[2]).project(camera); return [(v.x * 0.5 + 0.5) * r.width + r.left, (-v.y * 0.5 + 0.5) * r.height + r.top]; }, boxUse, boxRemove, addBoxFile, boxState, hist, histGo, labelSelected: () => labelSel, boxSelected: () => boxSel, boxAt, faceObjs, fo: () => faceObjs, cast: () => castLayers, core: { extractStrokes, bandCentre, bandLike, ringCentre, buildStructure }, fillStrokes, lastM: () => lastM, effAngles, seqSteps, seqUI, setSeqOpen, autoSteps, hingeScreen, sealMap: () => sealMap, surfaceAt, wrapToWorld, S, pose, fitCamera, setPose, posePreset, faceToward, loadLabel, setMapMode, computeWrap, refreshWrap, renderMap, scene, camera, renderer, THREE, hemi, matFront, matLabel, model, poseGroup, controls, camera, castStat, autoPickDieline, extraSheets }; // 점검용
 </script>
 </body>
 </html>
