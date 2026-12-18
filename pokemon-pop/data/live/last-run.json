@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-18T13:17:32+09:00",
+  "ranAt": "2026-12-18T23:45:20+09:00",
   "stats": {
     "asOf": "2026-12-18",
-    "asOfIso": "2026-12-18T13:17:32+09:00",
+    "asOfIso": "2026-12-18T23:45:20+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -25,10 +25,10 @@
           "setsResolved": 102,
           "setsMissing": 1,
           "setsUnavailable": 4,
-          "cardsMatched": 2711,
-          "cardsNoBrgEntry": 2318,
+          "cardsMatched": 2720,
+          "cardsNoBrgEntry": 2309,
           "cardsAttempted": 5029,
-          "brgEntriesFetched": 3870,
+          "brgEntriesFetched": 3901,
           "dryRun": false,
           "setMap": [
             {
@@ -670,19 +670,19 @@
             }
           ],
           "errors": [],
-          "matchRate": 0.5391,
-          "cardsUnmatched": 2318
+          "matchRate": 0.5409,
+          "cardsUnmatched": 2309
         }
       },
       "setsResolved": 102,
       "setsMissing": 1,
       "setsUnavailable": 4,
-      "cardsMatched": 2711,
-      "cardsNoBrgEntry": 2318,
+      "cardsMatched": 2720,
+      "cardsNoBrgEntry": 2309,
       "cardsAttempted": 5029,
-      "brgEntriesFetched": 3870,
+      "brgEntriesFetched": 3901,
       "dryRun": 0,
-      "cardsUnmatched": 2318
+      "cardsUnmatched": 2309
     },
     "ebay": {
       "ebayEnabled": true,
@@ -690,15 +690,15 @@
         "all": {
           "ebayEnabled": true,
           "jobsPlanned": 50,
-          "jobsOk": 32,
-          "jobsEmpty": 18,
+          "jobsOk": 3,
+          "jobsEmpty": 47,
           "jobsFailed": 0,
           "dryRun": false
         }
       },
       "jobsPlanned": 50,
-      "jobsOk": 32,
-      "jobsEmpty": 18,
+      "jobsOk": 3,
+      "jobsEmpty": 47,
       "jobsFailed": 0
     },
     "liveSource": "eBay+seed+BRG"
