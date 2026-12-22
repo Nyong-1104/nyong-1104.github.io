@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-22T02:39:27+09:00",
+  "ranAt": "2026-12-22T10:59:18+09:00",
   "stats": {
     "asOf": "2026-12-22",
-    "asOfIso": "2026-12-22T02:39:27+09:00",
+    "asOfIso": "2026-12-22T10:59:18+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -15,7 +15,7 @@
       "C": 2626
     },
     "ebayPricesRestored": 2864,
-    "brgPopsRestored": 2741,
+    "brgPopsRestored": 2745,
     "psaPopsRestored": 2240,
     "brg": {
       "brgEnabled": true,
@@ -691,15 +691,29 @@
           "ebayEnabled": true,
           "jobsPlanned": 50,
           "jobsOk": 3,
-          "jobsEmpty": 47,
-          "jobsFailed": 0,
-          "dryRun": false
+          "jobsEmpty": 46,
+          "jobsFailed": 1,
+          "dryRun": false,
+          "errors": [
+            {
+              "cardId": "sv6-129",
+              "lang": "kr",
+              "error": "<urlopen error [Errno 104] Connection reset by peer>"
+            }
+          ]
         }
       },
       "jobsPlanned": 50,
       "jobsOk": 3,
-      "jobsEmpty": 47,
-      "jobsFailed": 0
+      "jobsEmpty": 46,
+      "jobsFailed": 1,
+      "errors": [
+        {
+          "cardId": "sv6-129",
+          "lang": "kr",
+          "error": "<urlopen error [Errno 104] Connection reset by peer>"
+        }
+      ]
     },
     "liveSource": "eBay+seed+BRG"
   }
