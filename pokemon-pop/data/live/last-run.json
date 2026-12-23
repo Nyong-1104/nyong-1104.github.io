@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-23T09:12:51+09:00",
+  "ranAt": "2026-12-23T20:14:01+09:00",
   "stats": {
     "asOf": "2026-12-23",
-    "asOfIso": "2026-12-23T09:12:51+09:00",
+    "asOfIso": "2026-12-23T20:14:01+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -28,7 +28,7 @@
           "cardsMatched": 2730,
           "cardsNoBrgEntry": 2299,
           "cardsAttempted": 5029,
-          "brgEntriesFetched": 3926,
+          "brgEntriesFetched": 3938,
           "dryRun": false,
           "setMap": [
             {
@@ -680,7 +680,7 @@
       "cardsMatched": 2730,
       "cardsNoBrgEntry": 2299,
       "cardsAttempted": 5029,
-      "brgEntriesFetched": 3926,
+      "brgEntriesFetched": 3938,
       "dryRun": 0,
       "cardsUnmatched": 2299
     },
@@ -690,15 +690,15 @@
         "all": {
           "ebayEnabled": true,
           "jobsPlanned": 50,
-          "jobsOk": 11,
-          "jobsEmpty": 39,
+          "jobsOk": 7,
+          "jobsEmpty": 43,
           "jobsFailed": 0,
           "dryRun": false
         }
       },
       "jobsPlanned": 50,
-      "jobsOk": 11,
-      "jobsEmpty": 39,
+      "jobsOk": 7,
+      "jobsEmpty": 43,
       "jobsFailed": 0
     },
     "liveSource": "eBay+seed+BRG"
