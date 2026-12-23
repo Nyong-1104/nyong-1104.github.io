@@ -158,6 +158,15 @@ input[type="range"]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;b
 .pop:hover{z-index:2}
 .tip-late:hover::after,.tip-late:focus-visible::after{opacity:1;visibility:visible;transition:opacity .15s 1.2s,visibility 0s 1.2s}
 .warn{margin:0;color:var(--o);font-size:12px;font-weight:600;line-height:1.5}
+.hks{display:flex;gap:5px;flex:none}
+.hk{width:24px;height:24px;padding:0;border:0;border-radius:7px;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);flex:none}
+.hk[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--o)}
+.hk0{background:linear-gradient(120deg,#ffb3c7,#ffe9a8 28%,#b6f3c9 50%,#a9d4ff 72%,#d7b8ff)}
+.hk1{background:linear-gradient(120deg,#7fe6ff,#4a86ff 45%,#a48bff 75%,#9feaff)}
+.hk2{background:linear-gradient(120deg,#ff9cc6,#ffd9c2 45%,#d9c0ff 80%,#ffb6d2)}
+.hk3{background:conic-gradient(from 20deg at 42% 55%,#ffc2dc 0 58deg,#b9f0ff 0 120deg,#fff3b0 0 175deg,#c3b2ff 0 238deg,#b8f5d0 0 300deg,#9cc6ff 0)}
+.hk4{background:radial-gradient(circle at 25% 30%,#fff 0 9%,transparent 11%),radial-gradient(circle at 68% 22%,#ffd0ef 0 8%,transparent 10%),radial-gradient(circle at 48% 58%,#fff 0 10%,transparent 12%),radial-gradient(circle at 80% 68%,#bff4ff 0 9%,transparent 11%),radial-gradient(circle at 22% 78%,#fff2a8 0 8%,transparent 10%),linear-gradient(135deg,#b9bdc9,#8d92a3)}
+.hk5{background:repeating-linear-gradient(110deg,rgba(255,255,255,.75) 0 1px,transparent 1px 4px),linear-gradient(20deg,#ffb0d0,#ffe7a0 30%,#a8f0d0 55%,#a8c8ff 80%,#d8b4ff)}
 .lrow.has-opts{cursor:pointer;border-radius:9px;margin:0 -6px;padding:0 6px}
 .lrow.has-opts>.name{cursor:pointer}
 .lrow.has-opts>.name::before{content:'';display:inline-block;width:0;height:0;border:4px solid transparent;border-left-color:var(--mute);margin-right:5px;vertical-align:1px;transition:transform .12s}
@@ -2063,21 +2072,70 @@ const PP_OUT = `
 #endif
 `;
 /* 홀로그램박: 빛이 갈라지는 색은 보는 방향과 자리에 따라 달라진다. 금속의 반사색을 그 무지개색으로 물들이고, 어두운 데서도 색이 보이게 조금 스스로 밝힌다.
-   holoMap: 그 자리가 홀로그램박인 정도 (전개도 좌표) */
+   holoMap (전개도 좌표): R = 그 자리가 홀로그램박인 정도, G = 종류 × 40, B = 무늬 크기(%) */
+const HOLO_OUT = `
+#ifdef HOLO_FOIL
+	if ( hoA > 0.003 ) { // 조명이 바로 비치는 각도에서도 하얗게 날아가지 않고 색이 남게, 밝기만 눌러 담는다
+		float hoM = max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) );
+		if ( hoM > 0.70 ) { float hoN2 = 0.70 + 0.30 * ( 1.0 - exp( - ( hoM - 0.70 ) / 0.8 ) ); vec3 hoL = outgoingLight * hoN2 / hoM; outgoingLight = mix( outgoingLight, mix( hoL, vec3( hoN2 ), 0.16 * smoothstep( 1.2, 5.0, hoM ) ), hoA ); }
+	}
+#endif
+`;
 const HOLO = `
 #ifdef HOLO_FOIL
 	float hoA = texture2D( holoMap, vBevelUv ).r;
 	if ( hoA > 0.003 ) {
+		ivec2 hoN = textureSize( holoMap, 0 );
+		vec4 hoI = texelFetch( holoMap, clamp( ivec2( vBevelUv * vec2( hoN ) ), ivec2( 0 ), hoN - 1 ), 0 );   // 종류와 무늬 크기는 섞이면 안 되므로 가장 가까운 점에서 읽는다
+		int hoK = int( hoI.g * 255.0 / 40.0 + 0.5 );
 		vec3 hoV = normalize( vViewPosition ), hoT = normalize( vBevelT ), hoB = normalize( vBevelB );
-		vec2 hoP = vBevelUv * holoMm;
+		vec2 hoP = vBevelUv * holoMm / max( hoI.b * 2.55, 0.2 );
 		float hoS = dot( hoV, hoT ) * 1.5 + dot( hoV, hoB ) * 1.9;
 		float hoPh = hoS * 1.35 + ( hoP.x * 0.8 + hoP.y ) / 78.0 + 0.10 * sin( hoP.x / 17.0 + hoS * 5.0 ) + 0.07 * sin( hoP.y / 11.0 - hoS * 4.0 );
-		vec3 hoC = 0.5 + 0.5 * cos( 6.28318 * ( vec3( hoPh ) + vec3( 0.0, 0.33, 0.67 ) ) );
-		hoC = mix( vec3( dot( hoC, vec3( 0.3333 ) ) ), hoC, 0.92 );
-		float hoBand = 0.5 + 0.5 * sin( 6.28318 * ( hoPh * 1.7 + hoS ) );                        // 밝은 줄기
-		vec3 hoTint = diffuseColor.rgb;
-		diffuseColor.rgb = mix( hoTint, hoTint * mix( vec3( 0.80 ), vec3( 0.28 ) + hoC * 1.05, 0.72 ), hoA );
-		totalEmissiveRadiance += hoA * hoTint * ( hoC * ( 0.16 + 0.16 * hoBand ) + 0.05 );
+		vec3 hoC, hoTint = diffuseColor.rgb; float hoGlow, hoMix = 0.72; vec2 hoTilt = vec2( 0.0 );
+		if ( hoK == 1 ) { // 푸른 오로라: 하늘 · 파랑 · 보라 사이만 천천히 오간다
+			float w = hoPh * 1.1 + 0.16 * sin( hoP.x / 9.0 + hoP.y / 23.0 + hoS * 3.0 );
+			float a = 0.5 + 0.5 * sin( 6.28318 * w ), b = 0.5 + 0.5 * sin( 6.28318 * ( w * 0.63 + 0.3 ) );
+			hoC = mix( mix( vec3( 0.12, 0.36, 1.0 ), vec3( 0.30, 0.92, 1.0 ), a ), vec3( 0.58, 0.38, 1.0 ), b * b * 0.8 );
+			hoC = mix( hoC, vec3( 0.80, 0.97, 1.0 ), pow( a, 6.0 ) * 0.5 ); hoGlow = 0.24 + 0.18 * a; hoMix = 0.9;
+		} else if ( hoK == 2 ) { // 핑크 펄: 분홍 · 살구 · 연보라의 은은한 진주빛
+			float w = hoPh * 0.95 + 0.12 * sin( hoP.y / 13.0 - hoP.x / 29.0 + hoS * 3.0 );
+			float a = 0.5 + 0.5 * sin( 6.28318 * w ), b = 0.5 + 0.5 * sin( 6.28318 * ( w * 0.7 + 0.42 ) );
+			hoC = mix( mix( vec3( 1.0, 0.20, 0.52 ), vec3( 1.0, 0.56, 0.44 ), a ), vec3( 0.66, 0.36, 1.0 ), b * b * 0.7 );
+			hoC = mix( hoC, vec3( 1.0, 0.80, 0.86 ), pow( a, 5.0 ) * 0.4 ); hoGlow = 0.40 + 0.14 * a; hoMix = 0.92;
+		} else if ( hoK == 3 ) { // 폴리곤: 크리스털을 깎은 듯한 세모 조각마다 기울기와 색이 다르다
+			vec2 g = hoP / 11.0, c0 = floor( g ), f = fract( g ), o1 = vec2( 0.0 ), id = vec2( 0.0 ), nb = vec2( 0.0 ); float d1 = 9.0, e1 = 9.0;
+			for ( int y = - 1; y <= 1; y ++ ) for ( int x = - 1; x <= 1; x ++ ) { vec2 q = vec2( float( x ), float( y ) ), o = q + 0.12 + 0.76 * hoRnd( c0 + q ) - f; float d = dot( o, o ); if ( d < d1 ) { d1 = d; o1 = o; id = c0 + q; } }
+			for ( int y = - 2; y <= 2; y ++ ) for ( int x = - 2; x <= 2; x ++ ) { vec2 q = vec2( float( x ), float( y ) ), o = q + 0.12 + 0.76 * hoRnd( c0 + q ) - f, dd = o - o1; if ( dot( dd, dd ) > 1e-4 ) { float e = dot( 0.5 * ( o + o1 ), normalize( dd ) ), k = e / max( length( dd ), 1e-3 ); if ( k < e1 ) { e1 = k; nb = c0 + q; } } }   // 칸을 다시 이웃마다의 세모로 가른다
+			vec2 key = id * 1.7 + nb * 3.1, r = hoRnd( key + 17.3 ), r2 = hoRnd( key + 51.7 ), dir = r - 0.5;
+			float w = r.x * 1.3 + hoS * ( 1.0 + r.y * 1.2 ) + dot( o1, dir ) * 0.45;
+			hoC = 0.5 + 0.5 * cos( 6.28318 * ( vec3( w ) + vec3( 0.0, 0.33, 0.67 ) ) );
+			float lit = 0.5 + 0.5 * sin( 6.28318 * ( r2.x + hoS * 1.7 ) );
+			hoC = mix( hoC, vec3( 0.93, 0.95, 1.0 ), 0.08 + 0.42 * r2.y * lit );
+			hoGlow = 0.10 + 0.42 * lit * lit; hoTilt = ( r - 0.5 ) * 0.16; hoMix = 0.80;
+		} else if ( hoK == 4 ) { // 글리터: 은빛 바탕에 반짝이 알갱이. 멀어서 알갱이가 점보다 작아지면 고른 빛으로 바뀐다
+			vec2 g = hoP / 1.15, c0 = floor( g ), f = fract( g ), r = hoRnd( c0 ), r2 = hoRnd( c0 + 31.1 );
+			float px = max( fwidth( g.x ), fwidth( g.y ) ), near = 1.0 - smoothstep( 0.45, 1.3, px );
+			float dot0 = 1.0 - smoothstep( 0.30, 0.30 + max( px, 0.08 ), length( f - 0.32 - 0.36 * r ) );
+			float sp = pow( 0.5 + 0.5 * sin( 6.28318 * ( r2.x + hoS * ( 3.0 + 3.0 * r2.y ) ) ), 5.0 ) * dot0;
+			vec3 soft = 0.5 + 0.5 * cos( 6.28318 * ( vec3( hoPh ) + vec3( 0.0, 0.33, 0.67 ) ) ), grain = 0.5 + 0.5 * cos( 6.28318 * ( vec3( r.x + hoS * 1.5 ) + vec3( 0.0, 0.33, 0.67 ) ) );
+			vec3 c1 = mix( mix( vec3( 0.95 ), soft, 0.34 ), mix( grain, vec3( 1.0 ), 0.35 ), clamp( dot0 * 0.55 + sp, 0.0, 1.0 ) );
+			hoC = mix( mix( vec3( 0.80 ), soft, 0.35 ), c1, near ); hoGlow = mix( 0.24, 0.17 + 1.1 * sp, near ); hoTilt = ( r - 0.5 ) * 0.30 * dot0 * near; hoMix = 0.8;
+		} else if ( hoK == 5 ) { // 빗살: 비스듬한 가는 줄이 묶음마다 다른 방향으로 빛을 가른다
+			float u = ( hoP.x * 0.94 + hoP.y * 0.34 ) / 1.7, k = floor( u ), f = fract( u ), px = max( fwidth( u ), 1e-4 ), near = 1.0 - smoothstep( 0.35, 1.0, px );
+			vec2 r = hoRnd( vec2( k, 7.0 ) ), r3 = hoRnd( vec2( floor( k / 5.0 ), 3.0 ) );
+			float w = hoPh * 0.9 + near * ( r.x * 0.34 + r3.x * 0.5 ) + ( hoP.y * 0.94 - hoP.x * 0.34 ) / 60.0;
+			hoC = 0.5 + 0.5 * cos( 6.28318 * ( vec3( w ) + vec3( 0.0, 0.33, 0.67 ) ) );
+			float ridge = mix( 0.65, smoothstep( 0.0, max( px, 0.12 ), f ) * ( 0.55 + 0.45 * f ), near ), lit = 0.5 + 0.5 * sin( 6.28318 * ( r.y * near + hoS * 1.4 ) );
+			hoC = mix( hoC, vec3( 1.0 ), 0.30 * lit ) * ( 0.62 + 0.55 * ridge ); hoGlow = 0.16 + 0.28 * lit * ridge; hoTilt = vec2( 0.94, 0.34 ) * ( f - 0.5 ) * 0.22 * near; hoMix = 0.82;
+		} else { // 무지개
+			hoC = 0.5 + 0.5 * cos( 6.28318 * ( vec3( hoPh ) + vec3( 0.0, 0.33, 0.67 ) ) );
+			hoC = mix( vec3( dot( hoC, vec3( 0.3333 ) ) ), hoC, 0.92 );
+			hoGlow = 0.16 + 0.16 * ( 0.5 + 0.5 * sin( 6.28318 * ( hoPh * 1.7 + hoS ) ) );   // 밝은 줄기
+		}
+		normal = normalize( normal + ( hoT * hoTilt.x + hoB * hoTilt.y ) * hoA );
+		diffuseColor.rgb = mix( hoTint, hoTint * mix( vec3( 0.80 ), vec3( 0.28 ) + hoC * 1.05, hoMix ), hoA );
+		totalEmissiveRadiance += hoA * hoTint * ( hoC * hoGlow + 0.05 );
 	}
 #endif
 `;
@@ -2093,7 +2151,7 @@ function patchMaterial(m, bump, bevel = bump, eU = embossU, bU = bevelU) {   // 
     let f = sh.fragmentShader.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', ''));
     if (bump) f = f.replace('#include <bumpmap_pars_fragment>', '').replace('#include <metalnessmap_pars_fragment>', '#include <metalnessmap_pars_fragment>\n' + BUMP_CHUNK);
     if (m.userData.ppU) { sh.uniforms.ppU = m.userData.ppU; sh.uniforms.ppW = m.userData.ppW; f = f.replace('#include <common>', '#include <common>\nuniform vec4 ppU; uniform float ppW;').replace('#include <map_fragment>', '#include <map_fragment>\n' + PP_MAP).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + PP_LIGHT).replace('#include <opaque_fragment>', PP_OUT + '\n#include <opaque_fragment>'); }
-    if (m.userData.holo) { sh.uniforms.holoMap = m.userData.holo.map; sh.uniforms.holoMm = m.userData.holo.mm; f = f.replace('#include <common>', '#include <common>\n#ifdef HOLO_FOIL\nuniform sampler2D holoMap; uniform vec2 holoMm;\n#endif').replace('#include <lights_physical_fragment>', HOLO + '\n#include <lights_physical_fragment>'); }
+    if (m.userData.holo) { sh.uniforms.holoMap = m.userData.holo.map; sh.uniforms.holoMm = m.userData.holo.mm; f = f.replace('#include <common>', '#include <common>\n#ifdef HOLO_FOIL\nuniform sampler2D holoMap; uniform vec2 holoMm;\nvec2 hoRnd( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.xx + q.yz ) * q.zy ); }\n#endif').replace('#include <lights_physical_fragment>', HOLO + '\n#include <lights_physical_fragment>').replace('#include <opaque_fragment>', HOLO_OUT + '\n#include <opaque_fragment>'); }
     sh.fragmentShader = f;
   };
 }
@@ -2270,7 +2328,9 @@ function surfaceCanvases() { // 인쇄 + 후가공 → 색 지도, 형압 높이
   const orm = document.createElement('canvas'); let holo = null;
   if (fins.some((f) => FINISH[f.set.role].holo)) { // 홀로그램박이 얹힌 자리. 위에 덮이는 다른 박은 그만큼 뺀다
     const { w, h } = fins[0], a = new Float32Array(w * h); for (const f of fins) { const sp = FINISH[f.set.role]; if (sp.rough === undefined || f.w !== w || f.h !== h) continue; const cv = covOf(f), k = f.set.opacity / 100 / 255, to = sp.holo ? 1 : 0; for (let p = 0; p < a.length; p++) if (cv[p]) a[p] += (to - a[p]) * cv[p] * k; }
-    holo = document.createElement('canvas'); holo.width = w; holo.height = h; const x = holo.getContext('2d'), im = x.createImageData(w, h); for (let p = 0, i = 0; p < a.length; p++, i += 4) { im.data[i] = im.data[i + 1] = im.data[i + 2] = a[p] * 255; im.data[i + 3] = 255; } x.putImageData(im, 0, 0);
+    const H = fins.filter((f) => FINISH[f.set.role].holo && f.w === w && f.h === h), gb = (f) => [holoKind(f.set.hk) * 40, Math.max(20, Math.min(255, f.set.hs || 100))], G = new Uint8Array(w * h).fill(gb(H[0])[0]), B = new Uint8Array(w * h).fill(gb(H[0])[1]);
+    for (const f of H.slice(1)) { const [g, b] = gb(f), cv = covOf(f), put = (q) => { if (q >= 0 && q < G.length) { G[q] = g; B[q] = b; } }; for (let p = 0; p < cv.length; p++) if (cv[p] > 8) { put(p); put(p - 1); put(p + 1); put(p - w); put(p + w); } }   // 종류가 다른 홀로그램이 여럿이면 자리마다 적어 둔다 (가장자리는 한 점 넓게)
+    holo = document.createElement('canvas'); holo.width = w; holo.height = h; const x = holo.getContext('2d'), im = x.createImageData(w, h); for (let p = 0, i = 0; p < a.length; p++, i += 4) { im.data[i] = a[p] * 255; im.data[i + 1] = G[p]; im.data[i + 2] = B[p]; im.data[i + 3] = 255; } x.putImageData(im, 0, 0);
   }
   if (!fins.length) { orm.width = orm.height = 4; const x = orm.getContext('2d'); x.fillStyle = `rgb(128,${base},0)`; x.fillRect(0, 0, 4, 4); }
   else {
@@ -3913,6 +3973,8 @@ function sliderRow(id, label, min, max, step, value, unit, oninput) {
   r.style.setProperty('--p', ((value - min) / (max - min || 1)) * 100 + '%');   // 만들자마자 채움 길이를 맞춘다 (다음 화면까지 가운데 값으로 보이지 않게)
   return el('div', { class: 'row srow' }, el('label', { for: id, text: label }), r, out);
 }
+const HOLOS = ['무지개', '푸른 오로라', '핑크 펄', '폴리곤', '글리터', '빗살'], holoKind = (k) => (k > 0 && k < HOLOS.length ? k | 0 : 0);
+const holoBtns = (k) => HOLOS.map((n, i) => `<button type="button" class="hk hk${i}" data-hk="${i}" aria-pressed="${holoKind(k) === i}" aria-label="${n}" title="${n}"></button>`).join('');
 function renderLayerUI() { renderImgList(); }   // 파일의 레이어도 이미지 목록과 같은 목록에 그린다
 function layerRows(ly, i) { // 파일 레이어 한 줄. 후가공이면 누를 때 펼쳐지는 옵션 줄이 따라온다
   const id = 'layer-role-' + i, sheetRoles = [['inside', '안쪽면 인쇄'], ...LAYER_ROLES.filter((r) => FINISH[r[0]] || r[0] === 'off')];
@@ -3926,6 +3988,11 @@ function layerRows(ly, i) { // 파일 레이어 한 줄. 후가공이면 누를 
     sub.append(el('div', { class: 'row' }, el('label', { class: 'name', for: 'layer-color-' + i, text: '박 색' }),
       el('input', { type: 'color', id: 'layer-color-' + i, value: ly.color, oninput: (e) => { ly.color = e.target.value; queueTextures(); } }),
       selectEl('layer-blend-' + i, [['normal', '덮기'], ['multiply', '곱하기']], ly.blend, (v) => { ly.blend = v; queueTextures(); })));
+  }
+  if (spec.holo) {
+    const nm = el('label', { class: 'name', text: HOLOS[holoKind(ly.hk)] }), g = el('div', { class: 'hks' }); g.innerHTML = holoBtns(ly.hk);
+    g.addEventListener('click', (e) => { const b = e.target.closest('[data-hk]'); if (!b) return; ly.hk = +b.dataset.hk; nm.textContent = HOLOS[ly.hk]; for (const n of g.children) n.setAttribute('aria-pressed', String(n === b)); queueTextures(); });
+    sub.append(el('div', { class: 'row' }, nm, g), sliderRow('layer-hs-' + i, '무늬 크기', 40, 250, 5, ly.hs || 100, '%', (v) => { ly.hs = v; queueTextures(); }));
   }
   sub.append(sliderRow('layer-op-' + i, spec.metal ? '불투명도' : '강도', 0, 100, 1, ly.opacity, '%', (v) => { ly.opacity = v; queueTextures(); }));
   if (!spec.emboss) sub.append(el('div', { class: 'row' }, el('label', { class: 'name', for: 'layer-emb-' + i, text: '형압 함께' }),
@@ -4329,7 +4396,7 @@ let fixOrder = [], imgSel = -1, imgSeq = 0, imgUndoKey = '', imgDragI = null, im
 const IMG_USES = [['print', '인쇄']].concat(LAYER_ROLES.filter(([k]) => FINISH[k]));
 const EYE_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>';
 const EYE_OFF_SVG = EYE_SVG.replace('</svg>', '<path d="M4 4l16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>');
-function imgVals(o) { return { x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, opacity: o.opacity, blend: o.blend, use: o.use, vis: o.vis, dark: !!o.dark }; }
+function imgVals(o) { return { x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, opacity: o.opacity, blend: o.blend, use: o.use, vis: o.vis, dark: !!o.dark, hk: holoKind(o.hk), hs: o.hs || 100 }; }
 function finAt() { return S.finPos == null || S.finPos > S.imgs.length ? S.imgs.length : Math.max(0, S.finPos); }   // 원본 후가공 바로 위에 오는 그림의 번호. 처음에는 모든 그림이 후가공 아래
 function imgRemove(i) { const fp = finAt(); S.imgs.splice(i, 1); S.finPos = i < fp ? fp - 1 : fp; }
 function imgCopy() { const o = S.imgs[imgSel]; if (!o) return false; imgClip = { src: o, over: imgSel >= finAt(), name: o.name, img: o.img, url: o.url, pw: o.pw, ph: o.ph, alpha: o.alpha, ...imgVals(o) }; return true; }   // 고른 그림을 기억해 둔다 (자리·크기·옵션까지)
@@ -4381,7 +4448,7 @@ function imgFinishes() {
   return on.map((o) => {
     const key = [o.x, o.y, o.w, o.h, o.rot, !!o.dark, w, h, S.texBox].join('/');
     if (!o._fin || o._fin.key !== key) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.setTransform(...texAffine(w, h)); drawImg(x, o, imgMask(o)); const d = x.getImageData(0, 0, w, h).data, cov = new Uint8Array(w * h); for (let q = 0, i = 3; q < cov.length; q++, i += 4) cov[q] = d[i]; o._fin = { key, cov, w, h }; }
-    o._fin.img = o; o._fin.set = { role: o.use, color: FINISH[o.use].color || '#ffffff', opacity: o.opacity, blend: o.blend, emboss: 'none' };
+    o._fin.img = o; o._fin.set = { role: o.use, color: FINISH[o.use].color || '#ffffff', opacity: o.opacity, blend: o.blend, emboss: 'none', hk: o.hk, hs: o.hs };
     return o._fin;
   });
 }
@@ -4443,7 +4510,8 @@ function renderImgList() {
       d.innerHTML = `<div class="r"><label>불투명도</label><input type="range" data-k="opacity" min="0" max="100" step="1" value="${o.opacity}" style="--p:${o.opacity}%"><output>${o.opacity}%</output></div>`
         + `<div class="r"><label>섞기</label><div class="seg"><button type="button" class="btn mini" data-b="normal" aria-pressed="${o.blend !== 'multiply'}">보통</button><button type="button" class="btn mini" data-b="multiply" aria-pressed="${o.blend === 'multiply'}">곱하기</button></div></div>`
         + `<div class="r"><label>쓰임</label><select data-k="use">${IMG_USES.map(([k, n]) => `<option value="${k}"${k === o.use ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`
-        + (FINISH[o.use] ? `<div class="r"><label>영역</label><div class="seg"><button type="button" class="btn mini" data-d="0" aria-pressed="${!o.dark}" title="이미지가 있는 곳 전체에 후가공이 올라갑니다 (투명한 곳은 빼고)">전체</button><button type="button" class="btn mini" data-d="1" aria-pressed="${!!o.dark}" title="이미지의 어두운 부분에만 올라갑니다. 흰 바탕에 그린 로고에 맞습니다">어두운 부분만</button></div></div>` : '');
+        + (FINISH[o.use] ? `<div class="r"><label>영역</label><div class="seg"><button type="button" class="btn mini" data-d="0" aria-pressed="${!o.dark}" title="이미지가 있는 곳 전체에 후가공이 올라갑니다 (투명한 곳은 빼고)">전체</button><button type="button" class="btn mini" data-d="1" aria-pressed="${!!o.dark}" title="이미지의 어두운 부분에만 올라갑니다. 흰 바탕에 그린 로고에 맞습니다">어두운 부분만</button></div></div>` : '')
+        + (FINISH[o.use] && FINISH[o.use].holo ? `<div class="r"><label>${HOLOS[holoKind(o.hk)]}</label><div class="hks">${holoBtns(o.hk)}</div></div><div class="r"><label>무늬 크기</label><input type="range" data-k="hs" min="40" max="250" step="5" value="${o.hs || 100}" style="--p:${((o.hs || 100) - 40) / 2.1}%"><output>${o.hs || 100}%</output></div>` : '');
       box.append(d); }
   }
   if (S.printCanvas) row(' base' + (S.printOff ? ' off' : ''), 'base', `<button type="button" data-a="vis" title="${S.printOff ? '보이기' : '숨기기'}">${S.printOff ? EYE_OFF_SVG : EYE_SVG}</button><span class="nm">원본 인쇄</span>`);
@@ -4455,6 +4523,7 @@ function renderImgList() {
   const box = $('img-list'), rowOf = (e) => { const r = e.target.closest && e.target.closest('.irow, .fgrp'); return r && box.contains(r) ? r : null; };
   box.addEventListener('click', (e) => {
     const b = e.target.closest('[data-b]'), o = S.imgs[imgSel], dk = e.target.closest('[data-d]');
+    const hb = e.target.closest('.iopts [data-hk]'); if (hb && o) { const v = +hb.dataset.hk; if (holoKind(o.hk) !== v) { imgSnap(); o.hk = v; renderEdit(); queueTextures(); } return; }
     if (dk && o) { const v = dk.dataset.d === '1'; if (!!o.dark !== v) { imgSnap(); o.dark = v; renderEdit(); queueTextures(); } return; }
     if (b && o) { if (o.blend !== b.dataset.b) { imgSnap(); o.blend = b.dataset.b; renderEdit(); queueTextures(); } return; }
     const r = rowOf(e); if (!r) return; const a = (e.target.closest('button') || {}).dataset; const act = a && a.a;
@@ -4468,7 +4537,7 @@ function renderImgList() {
   box.addEventListener('input', (e) => {
     const k = e.target.dataset.k, o = S.imgs[imgSel]; if (!k || !o) return; const v = e.target.value, out = e.target.parentNode.querySelector('output');
     imgTouch(k + o.id);
-    if (k === 'opacity') { o.opacity = +v; out.textContent = v + '%'; updImg(); } else if (k === 'use') { o.use = v; renderEdit(); }
+    if (k === 'opacity') { o.opacity = +v; out.textContent = v + '%'; updImg(); } else if (k === 'hs') { o.hs = +v; out.textContent = v + '%'; } else if (k === 'use') { o.use = v; renderEdit(); }
     queueTextures();
   });
   box.addEventListener('change', () => { imgUndoKey = ''; });
@@ -4649,7 +4718,7 @@ async function loadFile(file, added, opt) {   // added: 상자를 하나 더 만
     if (opt && opt.pre) docKeep(doc);
     docDrop(S.doc);
     S.seq.steps = null; seqUI.active = -1;
-    Object.assign(S, { example: false, doc, fileName: file.name, pages, layers, colorUser: new Map(), over: new Map(), dir: new Map(), sink: new Map(), bulge: new Map(), sel: null, uv: null, texBox: '', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', sheets: [], plate: null, twin: null, flip: false, inMirror: false, outMirror: false, insideCanvas: null, uvIn: null, mainPage: pick ? pick.main : 0, noTwin: !!pick && !pick.auto, onlyPage: !!(pick && pick.only) });
+    Object.assign(S, { example: false, doc, fileName: file.name, pages, layers, colorUser: new Map(), over: new Map(), dir: new Map(), sink: new Map(), bulge: new Map(), sel: null, uv: null, texBox: '', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', sheets: [], plate: null, foilNotes: [], twin: null, flip: false, inMirror: false, outMirror: false, insideCanvas: null, uvIn: null, mainPage: pick ? pick.main : 0, noTwin: !!pick && !pick.auto, onlyPage: !!(pick && pick.only) });
     S.inside.auto = true;
     const picked = autoPickDieline(layers, pages); if (picked) S.pickedLayer = picked.name;
     S.sheets = S.onlyPage ? [] : extraSheets(layers, pages);
@@ -4758,7 +4827,39 @@ function pickPage(role) { // 해당 역할의 내용이 가장 많은 쪽. 대�
   return best ? best.pg : null;
 }
 function pickLayerPage(id) { const mp = S.mainPage ? S.pages[S.mainPage - 1] : null; if (mp && ((mp.layerOps[id] || 0) - 1 > 0 || S.onlyPage)) return (mp.layerOps[id] || 0) - 1 > 0 ? mp : null; let best = null; for (const pg of S.pages) { const n = (pg.layerOps[id] || 0) - 1; if (n > 0 && (!best || n > best.n)) best = { n, pg }; } return best ? best.pg : null; }
-async function renderLayers(doc, layers, pageNum, ids, bbox, maxPx) { // ids: 보이게 할 레이어 id 집합
+/* 똑같은 도형이 같은 색으로 한 번 더 칠해지면 두 번째는 건너뛴다. 후가공 레이어를 복사해 겹쳐 둔 파일에서, 위쪽 벌이 아래쪽 벌의 '빠지는 글자'를 덮는 것을 막는다 */
+function skipRepeats(cx) {
+  const seen = new Set(), stat = { n: 0 }, C = CanvasRenderingContext2D.prototype; let path = [];
+  for (const k of ['moveTo', 'lineTo', 'bezierCurveTo', 'quadraticCurveTo', 'rect']) cx[k] = function (...a) { path.push(k[0], ...a); return C[k].apply(cx, a); };
+  cx.closePath = function () { path.push('z'); return C.closePath.call(cx); };
+  cx.beginPath = function () { path = []; return C.beginPath.call(cx); };
+  cx.fill = function (...a) {
+    if (typeof a[0] !== 'object' && path.length > 4 && typeof cx.fillStyle === 'string') { const m = cx.getTransform(), key = [m.a, m.b, m.c, m.d].map((v) => v.toFixed(3)).join() + '|' + m.e.toFixed(1) + ',' + m.f.toFixed(1) + '|' + cx.fillStyle + '|' + path.map((v) => (typeof v === 'number' ? v.toFixed(2) : v)).join(); if (seen.has(key)) { stat.n++; return; } seen.add(key); }
+    return C.fill.apply(cx, a);
+  };
+  return stat;
+}
+/* 박이 빠지는 자리: 박 레이어에 박 색 말고 다른 색 도형을 얹어 그 자리는 박을 찍지 않는다고 표시해 둔 파일이 많다 (예: 하늘색 = 홀박, 그 위의 노랑 글자 = 무광라미).
+   가장 넓은 색을 박으로 보고, 다른 후가공 레이어의 색과 같거나 박 색에 둘러싸인 색은 뺀다. 여러 색이 이어지는 그림이면 가르지 않고 null */
+function knockCoverage(canvas, others) {
+  const w = canvas.width, h = canvas.height, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, bin = new Map(); let n = 0;
+  const dist = (i, c) => Math.hypot(d[i] - c[0], d[i + 1] - c[1], d[i + 2] - c[2]), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (let i = 0; i < d.length; i += 4) { if (Math.min(d[i], d[i + 1], d[i + 2]) > 235) continue; n++; const k = (d[i] >> 2 << 12) | (d[i + 1] >> 2 << 6) | (d[i + 2] >> 2); let b = bin.get(k); if (!b) bin.set(k, (b = [0, 0, 0, 0])); b[0]++; b[1] += d[i]; b[2] += d[i + 1]; b[3] += d[i + 2]; }
+  if (!n) return null; const L = [];
+  for (const b of [...bin.values()].sort((p, q) => q[0] - p[0]).slice(0, 400)) { const rgb = [b[1] / b[0], b[2] / b[0], b[3] / b[0]], g = L.find((x) => far(x.rgb, rgb) < 24); if (g) g.n += b[0]; else L.push({ rgb, n: b[0] }); }
+  const main = L[0], flat = L.slice(0, 4).reduce((a, x) => a + x.n, 0) / n; if (flat < 0.85) return { main: main.rgb, cov: null };
+  const knock = [];
+  for (const x of L.slice(1, 6)) {
+    if (x.n < Math.max(30, n * 0.002) || far(x.rgb, main.rgb) < 90) continue; let hit = others.some((o) => far(o, x.rgb) < 30);
+    if (!hit) { let on = 0, all = 0; for (let y = 2; y < h - 2; y++) for (let q = 2; q < w - 2; q++) { const i = (y * w + q) * 4; if (dist(i, x.rgb) > 24) continue; for (const o of [8, -8, w * 8, -w * 8]) { const j = i + o; if (dist(j, x.rgb) <= 60) continue; all++; if (Math.min(d[j], d[j + 1], d[j + 2]) < 200) on++; } } hit = all > 20 && on / all > 0.85; }
+    if (hit) knock.push(x.rgb);
+  }
+  if (!knock.length) return { main: main.rgb, cov: null };
+  const base = coverageOf(canvas).cov, cov = new Uint8Array(base.length);
+  for (let p = 0, i = 0; p < cov.length; p++, i += 4) { if (!base[p]) continue; const dm = dist(i, main.rgb); let dk = Infinity; for (const k of knock) dk = Math.min(dk, dist(i, k)); cov[p] = base[p] * Math.max(0, Math.min(1, (dk / (dk + dm + 1e-3) - 0.3) / 0.4)); }
+  return { main: main.rgb, cov: { cov, w, h } };
+}
+async function renderLayers(doc, layers, pageNum, ids, bbox, maxPx, once) {   // once: 겹쳐 붙은 같은 도형은 한 번만 그린다 // ids: 보이게 할 레이어 id 집합
   const page = await doc.getPage(pageNum);
   const base = page.getViewport({ scale: 1 });
   const a = base.convertToViewportPoint(bbox.minX, bbox.minY), b = base.convertToViewportPoint(bbox.maxX, bbox.maxY);
@@ -4774,8 +4875,9 @@ async function renderLayers(doc, layers, pageNum, ids, bbox, maxPx) { // ids: �
     Object.defineProperty(cx, 'lineWidth', { configurable: true, get() { return P.get.call(cx); }, set(v) { w2 = w1; w1 = v; P.set.call(cx, v); } });
     cx.stroke = function (...a) { const k = String(cx.strokeStyle).toLowerCase(); if (plain.some(([hex, lw]) => hex === k && (Math.abs(w1 - lw) < lw * 0.04 + 1e-3 || Math.abs(w2 - lw) < lw * 0.04 + 1e-3))) return; return put.apply(cx, a); };
   }
+  const rep = once ? skipRepeats(cx) : null;
   await page.render({ canvasContext: cx, viewport: vp, optionalContentConfigPromise: Promise.resolve(occ), background: '#ffffff' }).promise;
-  return { canvas: c, uv: (x, y) => { const p = base.convertToViewportPoint(x, y); return [(p[0] - x0) / w, 1 - (p[1] - y0) / h]; } };
+  return { canvas: c, rep: rep ? rep.n : 0, uv: (x, y) => { const p = base.convertToViewportPoint(x, y); return [(p[0] - x0) / w, 1 - (p[1] - y0) / h]; } };
 }
 
 /* ---------- 양면 인쇄: 짝이 되는 전개도 찾기 ---------- */
@@ -4970,7 +5072,7 @@ async function rebuild(textures, refit, soft) {
   if (S.poseFresh) { pose.base.setFromAxisAngle(new THREE.Vector3(0, 0, 1), S.roll); pose.rx = pose.ry = pose.rz = 0; }   // 새로 읽은 파일: 정면이 바로 서게
   if (changed && !soft && st.faces.length) { const home = st.faces.find((f) => f.id === st.rootId) || st.faces[0]; for (const L of S.labels) { L.x = home.center[0]; L.y = home.center[1]; L.anchor = home.id; } } // 전개도가 바뀌면 라벨을 정면 가운데로
   renderLayerUI(); renderColorUI();
-  const msgs = st.warnings.slice();
+  const msgs = st.warnings.concat(S.foilNotes || []);
   if (!st.faces.length) msgs.unshift(S.layers.length && !S.layers.some((l) => l.role === 'dieline') ? '칼선 레이어를 골라 주세요. 레이어 역할에서 칼선으로 지정하면 됩니다.' : '닫힌 칼선을 찾지 못했습니다. 아래 "끊긴 선 이어 붙이기" 값을 올려 보세요.');
   else if (!st.hinges.some((h) => !h.weld)) msgs.unshift(auto ? '접는 선을 찾지 못해 평면으로만 보입니다. 전개도의 "수정"에서 접는 선을 직접 지정해 주세요.' : '접는선을 찾지 못해 평면으로만 보입니다. 선 구분에서 접는선 색을 지정하거나 "모양으로 자동"을 눌러 보세요.');
   setWarn(msgs.join(' '));
@@ -4989,22 +5091,31 @@ async function rebuild(textures, refit, soft) {
         S.insideCanvas = r.canvas; S.uvIn = (x, y) => { const q = applyT(T, x, y); return r.uv(q[0], q[1]); };
       }
       if (printPg) { await busy('인쇄면 그리는 중…'); const r = await renderLayers(S.doc, S.layers, printPg.num, new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), b, maxTex); S.printCanvas = r.canvas; S.uv = r.uv; }
+      const drawn = [], finMax = Math.min([...S.layers, ...S.sheets].some((l) => FINISH[l.role] && FINISH[l.role].metal) ? 3072 : 2048, maxTex); S.foilNotes = []; msgs.splice(0, msgs.length, ...msgs.filter((m) => !/같은 박이 두 번 겹쳐/.test(m))); setWarn(msgs.join(' '));   // 박이 있으면 빠지는 작은 글자까지 또렷하게 더 촘촘히 읽는다
       for (const l of S.layers) {
         if (!FINISH[l.role]) continue;
         const pg = pickLayerPage(l.id); if (!pg) continue;
         await busy(`후가공 입히는 중… (${l.name})`);
-        const r = await renderLayers(S.doc, S.layers, pg.num, new Set([l.id]), b, Math.min(2048, maxTex));
-        S.finishes.push({ set: l, ...coverageOf(r.canvas) }); if (!S.uv) S.uv = r.uv;
+        const r = await renderLayers(S.doc, S.layers, pg.num, new Set([l.id]), b, finMax, true);
+        drawn.push({ l, pg, r, k: knockCoverage(r.canvas, []) }); if (!S.uv) S.uv = r.uv;
+      }
+      for (const o of drawn) { // 박: 박이 빠지는 글자·도형을 뺀다
+        const metal = FINISH[o.l.role].metal, others = drawn.filter((x) => x !== o && x.k).map((x) => x.k.main), split = metal ? knockCoverage(o.r.canvas, others) : null, c = (split && split.cov) || coverageOf(o.r.canvas);
+        S.finishes.push({ set: o.l, ...c });
+        if (split && split.cov && o.r.rep) { // 같은 박이 겹쳐 있어 원본에서는 글자가 가려지는지 견준다
+          const q = await renderLayers(S.doc, S.layers, o.pg.num, new Set([o.l.id]), b, 1024), z = knockCoverage(q.canvas, others), cz = (z && z.cov) || coverageOf(q.canvas), sum = (v) => v.cov.reduce((a, t) => a + t, 0) / v.cov.length;
+          if (sum(cz) > sum(c) * 1.015) { S.foilNotes.push(`"${o.l.name}" 레이어에 같은 박이 두 번 겹쳐 있어, 빠져야 할 글자가 원본에서는 박에 덮여 있습니다. 목업에는 글자를 살려 보여 드리지만 출고 전에 원본을 확인해 주세요.`); msgs.push(S.foilNotes[S.foilNotes.length - 1]); setWarn(msgs.join(' ')); }
+        }
       }
       let plateImg = null;
       for (const sh of S.sheets) { // 다른 대지에 그려 둔 후가공
         if (!FINISH[sh.role] || sh.page > S.pages.length) continue;
         await busy(`후가공 입히는 중… (${sh.name})`);
         if (sh.plate) { // 나란히 놓인 후가공판에서 그 색만 떠 온다
-          const T = S.plate.T, r = plateImg || (plateImg = await renderLayers(S.doc, S.layers, sh.page, new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), { minX: b.minX + T.dx, maxX: b.maxX + T.dx, minY: b.minY + T.dy, maxY: b.maxY + T.dy }, Math.min(2048, maxTex)));
+          const T = S.plate.T, r = plateImg || (plateImg = await renderLayers(S.doc, S.layers, sh.page, new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), { minX: b.minX + T.dx, maxX: b.maxX + T.dx, minY: b.minY + T.dy, maxY: b.maxY + T.dy }, finMax));
           S.finishes.push({ set: sh, ...colorCoverage(r.canvas, sh.rgb) }); if (!S.uv) S.uv = plainUv; continue;
         }
-        const r = await renderLayers(S.doc, S.layers, sh.page, new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), b, Math.min(2048, maxTex));
+        const r = await renderLayers(S.doc, S.layers, sh.page, new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), b, finMax);
         S.finishes.push({ set: sh, ...coverageOf(r.canvas) }); if (!S.uv) S.uv = r.uv;
       }
     } catch (err) { console.error(err); msgs.push('인쇄면을 그리지 못해 흰 종이로 표시했습니다.'); setWarn(msgs.join(' ')); S.printCanvas = null; S.finishes = []; }
