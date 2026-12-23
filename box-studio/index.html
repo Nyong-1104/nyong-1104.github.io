@@ -1619,6 +1619,10 @@ function m4axis(p, d, ang) { // 점 p(z=0)를 지나고 방향 d(z=0)인 축 둘
 function m4apply(m, x, y, z = 0) { return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]; }
 
 /** angles: hingeId → 도(°). 양수 = 인쇄면이 바깥이 되도록(안으로) 접힘, 음수 = 반대 방향(밖으로). t = 0(펼침)~1(조립) */
+let foldT = 0;   // 종이 두께 (pt). 앱이 접기 전에 맞춰 둔다
+/* 접는 축은 인쇄면(바깥)에 있다. 90° 안팎은 그대로 두어도 되지만, 180° 가까이 접으면 접혀 넘어간 종이의 두께가 앞면보다 앞으로 튀어나온다.
+   그래서 많이 접을수록 축을 종이 두께만큼 안쪽으로 옮겨, 넘어간 종이가 뒤에 나란히 붙게 한다 */
+function foldRad(deg) { if (deg <= 96) return 0; const u = Math.min(1, (deg - 96) / 44); return Math.max(foldT, 0.35) * u * u * (3 - 2 * u); }
 function computeFold(struct, angles, t = 1) {
   const I = new Float64Array(16); I[0] = I[5] = I[10] = I[15] = 1;
   const M = new Map([[struct.rootId, I]]);
@@ -1626,12 +1630,33 @@ function computeFold(struct, angles, t = 1) {
     const deg = (angles.get(h.id) ?? 0) * t;
     const dx = h.p1[0] - h.p0[0], dy = h.p1[1] - h.p0[1], L = Math.hypot(dx, dy) || 1;
     const R = m4axis(h.p0, [dx / L, dy / L], (-h.side * deg * Math.PI) / 180);
+    const r = foldRad(deg); if (r) { R[12] += r * R[8]; R[13] += r * R[9]; R[14] += r * R[10] - r; }
     M.set(h.child, m4mul(M.get(h.parent), R));
   }
   return M;
 }
 
 /** 기본 각도: 전부 90°, 붙임/곡선은 0°. 조립 시 다른 면과 겹쳐 포개지는 날개만 살짝 더 접어 안쪽으로 넣는다. */
+/* 두 겹 헤더: 벽 위에 높이가 같은 띠 두 줄과 끝 날개가 이어져 있고, 첫 띠를 90°로 접으면 뚜껑 위에 그대로 포개지는 전개도.
+   실제로는 첫 띠가 벽과 나란히 서고, 둘째 띠가 뒤로 180° 넘어가 붙고, 끝 날개가 벽 안쪽으로 들어간다 */
+function headerAngles(struct, ang) {
+  const F = new Map(struct.faces.map((f) => [f.id, f])), kids = new Map(); for (const h of struct.hinges) { if (!kids.has(h.parent)) kids.set(h.parent, []); kids.get(h.parent).push(h); }
+  const reach = (f, h) => { const dx = h.p1[0] - h.p0[0], dy = h.p1[1] - h.p0[1], l = Math.hypot(dx, dy) || 1; let m = 0; for (const p of f.outer) m = Math.max(m, Math.abs((p[0] - h.p0[0]) * dy - (p[1] - h.p0[1]) * dx) / l); return m; };
+  const plain = (h) => !h.weld && !h.curved && !h.diag && !h.out;
+  let M = null;
+  for (const h1 of struct.hinges) {
+    if (!plain(h1) || h1.leaf || ang.get(h1.id) !== 90) continue;
+    const k1 = kids.get(h1.child) || [], h2 = k1[0]; if (k1.length !== 1 || !plain(h2) || h2.leaf) continue;
+    const k2 = kids.get(h2.child) || [], h3 = k2[0]; if (k2.length !== 1 || !plain(h3) || !h3.leaf) continue;
+    const wall = F.get(h1.parent), a = F.get(h1.child), b = F.get(h2.child), c = F.get(h3.child); if (!wall || !a || !b || !c) continue;
+    const ha = reach(a, h1), hb = reach(b, h2), hc = reach(c, h3);
+    if (hb < ha * 0.8 || hb > ha * 1.06 || hc > ha * 1.3 || ha > reach(wall, h1) * 0.45 || Math.abs(h1.len - h2.len) > h1.len * 0.05) continue;
+    M = M || computeFold(struct, ang, 1); const ma = M.get(a.id), w = m4apply(ma, a.center[0], a.center[1]);   // 90°로 접힌 첫 띠가 다른 큰 면(뚜껑)에 포개지는가
+    const lid = struct.faces.some((g) => { if (g.id === a.id || g.id === b.id || g.id === c.id || g.id === wall.id || g.area < a.area) return false; const mg = M.get(g.id); if (Math.abs(ma[8] * mg[8] + ma[9] * mg[9] + ma[10] * mg[10]) < 0.99) return false;
+      const v = [w[0] - mg[12], w[1] - mg[13], w[2] - mg[14]], x = v[0] * mg[0] + v[1] * mg[1] + v[2] * mg[2], y = v[0] * mg[4] + v[1] * mg[5] + v[2] * mg[6], z = v[0] * mg[8] + v[1] * mg[9] + v[2] * mg[10]; return Math.abs(z) < 6 && pointInPoly(x, y, g.outer); });
+    if (lid) { ang.set(h1.id, 0); ang.set(h2.id, 180); ang.set(h3.id, 0); }
+  }
+}
 function defaultAngles(struct) {
   const ang = new Map();
   for (const h of struct.hinges) ang.set(h.id, h.weld || h.curved || h.diag ? 0 : h.out ? -90 : 90); // 음수 = 반대 방향(밖으로)
@@ -1680,6 +1705,7 @@ function defaultAngles(struct) {
     });
     if (!bumped) break;
   }
+  headerAngles(struct, ang);
   return ang;
 }
 
@@ -1694,16 +1720,17 @@ const D2R = Math.PI / 180;
 const pdfjsLib = window.pdfjsLib;
 if (pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.js', document.baseURI).href;
 
-const LAYER_ROLES = [['dieline', '칼선'], ['print', '인쇄'], ['gloss', '유광 (UV·에폭시)'], ['matte', '무광'], ['gold', '금박'], ['silver', '은박'], ['rose', '로즈골드박'], ['foil', '컬러박'], ['emboss', '형압 · 양각'], ['deboss', '형압 · 음각'], ['off', '사용 안 함']];
+const LAYER_ROLES = [['dieline', '칼선'], ['print', '인쇄'], ['gloss', '유광 (UV·에폭시)'], ['matte', '무광'], ['gold', '금박'], ['silver', '은박'], ['rose', '로즈골드박'], ['foil', '컬러박'], ['holo', '홀로그램박'], ['emboss', '형압 · 양각'], ['deboss', '형압 · 음각'], ['off', '사용 안 함']];
 const LINE_ROLES = [['cut', '칼선(재단)'], ['fold', '접는선 · 안으로'], ['foldOut', '접는선 · 밖으로'], ['ignore', '무시']];
 // 후가공별 표면: 거칠기(0=거울, 1=완전 무광), 금속 여부, 박 기본색
 const FINISH = {
   matte: { rough: 0.92 }, gloss: { rough: 0.11 },
   gold: { rough: 0.2, metal: true, color: '#eebe60' }, silver: { rough: 0.18, metal: true, color: '#e8eaee' },
   rose: { rough: 0.2, metal: true, color: '#ecac96' }, foil: { rough: 0.2, metal: true, color: '#3b6fe0' },
+  holo: { rough: 0.17, metal: true, holo: true, color: '#e6e8ee' },   // 보는 각도에 따라 무지개색이 흐르는 박. 색은 바탕에 깔리는 색
   emboss: { emboss: 1 }, deboss: { emboss: -1 },   // 색 변화 없이 볼록(양각)·오목(음각)만
 };
-const FINISH_ORDER = ['matte', 'gloss', 'gold', 'silver', 'rose', 'foil', 'emboss', 'deboss']; // 뒤에 올수록 위에 덮임
+const FINISH_ORDER = ['matte', 'gloss', 'gold', 'silver', 'rose', 'foil', 'holo', 'emboss', 'deboss']; // 뒤에 올수록 위에 덮임
 const MAX_ITEMS = 5, LIGHT_UNIT = 0.94, HEMI_UNIT = 2.08;
 const defaultLights = () => [
   { az: -35, el: 38, power: 100, color: '#ffffff', size: 100, spread: 100 },  // 주조명 (그림자 기준)
@@ -1719,6 +1746,7 @@ const boxDefaults = () => ({   // 상자 하나의 상태 (상자마다 한 벌)
   twin: null, flip: false, inMirror: false, outMirror: false, insideCanvas: null, uvIn: null,   // 양면 인쇄: 짝이 되는 안쪽면, 바깥·안쪽 뒤집기. inMirror · outMirror = 안쪽면 · 바깥면 인쇄를 좌우로 뒤집어 입히기
   inside: { mode: 'paper', c1: '#f47bb0', c2: '#ffe14d', angle: 0, auto: true },   // 안쪽 면 표시 방식
   sheets: [],   // 후가공을 대지(쪽)로 나눠 둔 파일의 나머지 쪽 [{page, name, role, color, opacity, blend, emboss}]
+  plate: null,   // 같은 대지에 후가공판을 한 벌 더 그려 둔 파일: { T: 인쇄용 전개도 → 후가공판, root: 인쇄용 전개도 안의 한 점 }. null = 아직 안 봄, false = 없음
   mainPage: 0, noTwin: false, onlyPage: false,   // 대지를 골라 불러온 경우: 본체로 쓸 쪽 번호(0 = 알아서) / 양면으로 읽지 않기 / 다른 쪽은 아예 쓰지 않기
   lineMode: 'color', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', guessedFold: '',   // 선 구분 방식, 직접 고친 선 [{x, y, role}]
   dielinePage: 1, struct: null, auto: new Map(), over: new Map(), dir: new Map(), sink: new Map(), t: 1, sel: null,
@@ -1918,7 +1946,7 @@ function boxGfx() { // 상자 하나의 3D 묶음과 재질 한 벌. 상자가 �
   const poseGroup = new THREE.Group(); scene.add(poseGroup);        // 상자 자세(눕히기·기울이기)
   const model = new THREE.Group(); model.scale.setScalar(UNIT); poseGroup.add(model);
   const matFront = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, side: THREE.FrontSide });
-  matFront.shadowSide = THREE.DoubleSide; matFront.userData.ppU = { value: new THREE.Vector4(0.4, 0.96, 0.8, 0.85) }; matFront.userData.ppW = { value: 0 };   // PP 반투명: 한 겹의 뿌연 정도 · 잉크가 가리는 정도 · 비껴 볼 때 더 뿌옇게 · 접힌 자리 백화
+  matFront.shadowSide = THREE.DoubleSide; matFront.userData.ppU = { value: new THREE.Vector4(0.4, 0.96, 0.8, 0.85) }; matFront.userData.ppW = { value: 0 }; matFront.userData.holo = { map: { value: null }, mm: { value: new THREE.Vector2(100, 100) } };   // PP 반투명: 한 겹의 뿌연 정도 · 잉크가 가리는 정도 · 비껴 볼 때 더 뿌옇게 · 접힌 자리 백화
   const matBack = new THREE.MeshStandardMaterial({ color: 0xf4f3ef, roughness: 0.92, metalness: 0, side: THREE.BackSide });
   const matEdge = new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });   // 종이 단면
   const matLabel = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0, side: THREE.FrontSide, transparent: true, premultipliedAlpha: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -2034,6 +2062,25 @@ const PP_OUT = `
 	}
 #endif
 `;
+/* 홀로그램박: 빛이 갈라지는 색은 보는 방향과 자리에 따라 달라진다. 금속의 반사색을 그 무지개색으로 물들이고, 어두운 데서도 색이 보이게 조금 스스로 밝힌다.
+   holoMap: 그 자리가 홀로그램박인 정도 (전개도 좌표) */
+const HOLO = `
+#ifdef HOLO_FOIL
+	float hoA = texture2D( holoMap, vBevelUv ).r;
+	if ( hoA > 0.003 ) {
+		vec3 hoV = normalize( vViewPosition ), hoT = normalize( vBevelT ), hoB = normalize( vBevelB );
+		vec2 hoP = vBevelUv * holoMm;
+		float hoS = dot( hoV, hoT ) * 1.5 + dot( hoV, hoB ) * 1.9;
+		float hoPh = hoS * 1.35 + ( hoP.x * 0.8 + hoP.y ) / 78.0 + 0.10 * sin( hoP.x / 17.0 + hoS * 5.0 ) + 0.07 * sin( hoP.y / 11.0 - hoS * 4.0 );
+		vec3 hoC = 0.5 + 0.5 * cos( 6.28318 * ( vec3( hoPh ) + vec3( 0.0, 0.33, 0.67 ) ) );
+		hoC = mix( vec3( dot( hoC, vec3( 0.3333 ) ) ), hoC, 0.92 );
+		float hoBand = 0.5 + 0.5 * sin( 6.28318 * ( hoPh * 1.7 + hoS ) );                        // 밝은 줄기
+		vec3 hoTint = diffuseColor.rgb;
+		diffuseColor.rgb = mix( hoTint, hoTint * mix( vec3( 0.80 ), vec3( 0.28 ) + hoC * 1.05, 0.72 ), hoA );
+		totalEmissiveRadiance += hoA * hoTint * ( hoC * ( 0.16 + 0.16 * hoBand ) + 0.05 );
+	}
+#endif
+`;
 function patchMaterial(m, bump, bevel = bump, eU = embossU, bU = bevelU) {   // eU, bU: 이 재질이 속한 상자의 값 (나중에 다른 상자를 골라도 바뀌지 않게 붙들어 둔다)
   m.onBeforeCompile = (sh) => {
     sh.uniforms.embossScale = eU;
@@ -2046,6 +2093,7 @@ function patchMaterial(m, bump, bevel = bump, eU = embossU, bU = bevelU) {   // 
     let f = sh.fragmentShader.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', ''));
     if (bump) f = f.replace('#include <bumpmap_pars_fragment>', '').replace('#include <metalnessmap_pars_fragment>', '#include <metalnessmap_pars_fragment>\n' + BUMP_CHUNK);
     if (m.userData.ppU) { sh.uniforms.ppU = m.userData.ppU; sh.uniforms.ppW = m.userData.ppW; f = f.replace('#include <common>', '#include <common>\nuniform vec4 ppU; uniform float ppW;').replace('#include <map_fragment>', '#include <map_fragment>\n' + PP_MAP).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + PP_LIGHT).replace('#include <opaque_fragment>', PP_OUT + '\n#include <opaque_fragment>'); }
+    if (m.userData.holo) { sh.uniforms.holoMap = m.userData.holo.map; sh.uniforms.holoMm = m.userData.holo.mm; f = f.replace('#include <common>', '#include <common>\n#ifdef HOLO_FOIL\nuniform sampler2D holoMap; uniform vec2 holoMm;\n#endif').replace('#include <lights_physical_fragment>', HOLO + '\n#include <lights_physical_fragment>'); }
     sh.fragmentShader = f;
   };
 }
@@ -2219,7 +2267,11 @@ function surfaceCanvases() { // 인쇄 + 후가공 → 색 지도, 형압 높이
     const d = x.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h); for (let q = 0, i = 3; q < m.length; q++, i += 4) m[q] = d[i]; knockMemo.set(key, m); return m;
   };
   const covOf = (f) => { const m = knockFrom(f.img ? S.imgs.indexOf(f.img) + 1 : fp, f.w, f.h); if (!m) return f.cov; const out = new Uint8Array(f.cov.length); for (let p = 0; p < out.length; p++) out[p] = f.cov[p] * (255 - m[p]) / 255; return out; };
-  const orm = document.createElement('canvas');
+  const orm = document.createElement('canvas'); let holo = null;
+  if (fins.some((f) => FINISH[f.set.role].holo)) { // 홀로그램박이 얹힌 자리. 위에 덮이는 다른 박은 그만큼 뺀다
+    const { w, h } = fins[0], a = new Float32Array(w * h); for (const f of fins) { const sp = FINISH[f.set.role]; if (sp.rough === undefined || f.w !== w || f.h !== h) continue; const cv = covOf(f), k = f.set.opacity / 100 / 255, to = sp.holo ? 1 : 0; for (let p = 0; p < a.length; p++) if (cv[p]) a[p] += (to - a[p]) * cv[p] * k; }
+    holo = document.createElement('canvas'); holo.width = w; holo.height = h; const x = holo.getContext('2d'), im = x.createImageData(w, h); for (let p = 0, i = 0; p < a.length; p++, i += 4) { im.data[i] = im.data[i + 1] = im.data[i + 2] = a[p] * 255; im.data[i + 3] = 255; } x.putImageData(im, 0, 0);
+  }
   if (!fins.length) { orm.width = orm.height = 4; const x = orm.getContext('2d'); x.fillStyle = `rgb(128,${base},0)`; x.fillRect(0, 0, 4, 4); }
   else {
     const { w, h } = fins[0]; orm.width = w; orm.height = h;
@@ -2251,7 +2303,7 @@ function surfaceCanvases() { // 인쇄 + 후가공 → 색 지도, 형압 높이
       if (o.use === 'print') { x.setTransform(...A); x.imageSmoothingQuality = 'high'; x.globalAlpha = o.opacity / 100; x.globalCompositeOperation = o.blend === 'multiply' ? 'multiply' : 'source-over'; drawImg(x, o); reset(); }
       else if (FINISH[o.use] && FINISH[o.use].metal && o._fin) foil(o._fin);
     }
-    return { albedo: c, orm };
+    return { albedo: c, orm, holo };
   }
   const print = printWithImgs();   // 원본 인쇄 + 얹은 그림
   let albedo = print;
@@ -2271,11 +2323,13 @@ function surfaceCanvases() { // 인쇄 + 후가공 → 색 지도, 형압 높이
       x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     }
   }
-  return { albedo, orm };
+  return { albedo, orm, holo };
 }
 function applyTextures() {
   for (const k of ['map', 'roughnessMap']) if (matFront[k]) matFront[k].dispose();
-  const { albedo, orm } = surfaceCanvases();
+  const { albedo, orm, holo } = surfaceCanvases(), ho = matFront.userData.holo;
+  if (ho.map.value) ho.map.value.dispose(); ho.map.value = holo ? canvasTexture(holo, false) : null;
+  if (holo) { matFront.defines.HOLO_FOIL = ''; const b = S.struct && S.struct.bbox; if (b) ho.mm.value.set((b.maxX - b.minX) * PT2MM, (b.maxY - b.minY) * PT2MM); } else delete matFront.defines.HOLO_FOIL;
   matFront.map = albedo ? canvasTexture(albedo, true) : null;
   matFront.roughnessMap = matFront.metalnessMap = canvasTexture(orm, false);
   matFront.needsUpdate = true; dirty = true;
@@ -2293,7 +2347,7 @@ function bakeBevel() { // 접는 선마다 양쪽 면에 '기울기 띠'를 그�
   const faces = new Map(st.faces.map((f) => [f.id, f]));
   for (const h of st.hinges) {
     if (h.weld || h.curved) continue;
-    const a = ang.get(h.id) || 0; if (Math.abs(a) < 2) continue;
+    const a = ang.get(h.id) || 0; if (Math.abs(a) < 2 || a > 130) continue;   // 두 겹으로 접힌 등은 실제로 둥근 띠(foldCaps)가 잇는다
     const k = Math.min(2, Math.tan(Math.min(Math.abs(a), 175) / 2 * D2R)) / 2 * Math.sign(a);   // 선 위에서의 기울기(저장 범위 -1..1). 안으로 접으면 +, 밖으로 접으면 -
     const dx = h.p1[0] - h.p0[0], dy = h.p1[1] - h.p0[1], L = Math.hypot(dx, dy) || 1, tx = dx / L, ty = dy / L, nx = -ty, ny = tx, mx = (h.p0[0] + h.p1[0]) / 2, my = (h.p0[1] + h.p1[1]) / 2;
     for (const fid of [h.parent, h.child]) {
@@ -2645,7 +2699,7 @@ function refreshSeal() { // 달라졌으면 true (면을 다시 만들어야 한
 }
 function buildMeshes() {
   refreshSeal();
-  for (const o of faceObjs.values()) { o.front.geometry.dispose(); if (o.wall) o.wall.geometry.dispose(); model.remove(o.front, o.back); if (o.wall) model.remove(o.wall); if (o.label) model.remove(o.label); if (o.pp) model.remove(o.pp); }
+  for (const o of faceObjs.values()) { o.front.geometry.dispose(); if (o.wall) o.wall.geometry.dispose(); model.remove(o.front, o.back); if (o.wall) model.remove(o.wall); if (o.label) model.remove(o.label); if (o.pp) model.remove(o.pp); if (o.cap) { o.cap.geometry.dispose(); o.capEnd.geometry.dispose(); model.remove(o.cap, o.capEnd); } }
   faceObjs = new Map();
   if (!S.struct) return;
   const t = thickPt();
@@ -2740,7 +2794,7 @@ let tuckSt = null, tuckKey = '', tuckVal = new Map();
 function tuckMap() { // 면 id → 제 법선(z) 방향 이동량 (pt)
   const st = S.struct, ang = effAngles(), t = thickPt(), sink = S.sink || (S.sink = new Map()), key = t.toFixed(3) + '|' + [...ang].map(([k, v]) => k + ':' + (+v).toFixed(2)).join(',') + '|' + [...sink].join(',');
   if (st === tuckSt && key === tuckKey) return tuckVal;
-  const M = computeFold(st, ang, 1), out = new Map(), by = new Map(st.faces.map((f) => [f.id, f])), LO = 0.1 / PT2MM, HI = 4 / PT2MM, leafFace = new Set(st.hinges.filter((h) => h.leaf).map((h) => h.child));   // 몸통을 이루는 면 밑으로만 넣는다 (끝 날개끼리는 그대로)
+  foldT = t; const M = computeFold(st, ang, 1), out = new Map(), by = new Map(st.faces.map((f) => [f.id, f])), LO = 0.1 / PT2MM, HI = 4 / PT2MM, leafFace = new Set(st.hinges.filter((h) => h.leaf).map((h) => h.child));   // 몸통을 이루는 면 밑으로만 넣는다 (끝 날개끼리는 그대로)
   for (const h of st.hinges) {
     if (!h.leaf || h.weld) continue; const F = by.get(h.child), a = ang.get(h.id) ?? 0; if (!F) continue;
     const mF = M.get(F.id), c = F.center, pts = []; let best = 0, sign = a < 0 ? 1 : -1;
@@ -2764,6 +2818,7 @@ function tucked(M, t) { // 내려 앉힐 날개의 행렬을 그만큼 옮긴다
 }
 function tuckDepth(hid) { const h = S.struct && S.struct.hinges[hid]; if (!h) return 0; return Math.abs(tuckMap().get(h.child) || 0) * PT2MM; }   // 지금 그 접는 선의 날개가 내려앉은 깊이 (mm)
 function foldAt(t) { // 펼침 0 ~ 조립 1 에서 면마다의 행렬
+  foldT = thickPt();
   const ang = effAngles(); if (!S.seq.on || t <= 0 || t >= 1) return tucked(computeFold(S.struct, ang, t), t);
   const steps = seqSteps(), T = t * (steps.length || 1), at = new Map(), a2 = new Map(); steps.forEach((st, i) => { for (const id of st) at.set(id, i); });
   for (const [id, v] of ang) { const u = Math.max(0, Math.min(1, T - (at.get(id) ?? 0))); a2.set(id, v * (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2)); }
@@ -2866,6 +2921,28 @@ function worldBox(t, collect) { // 접힘 정도 t에서, 자세까지 적용한
   const cur = ext(M, collect), asm = M === M1 ? cur : ext(M1, null), ref = R === raw ? asm : ext(R, null);   // asm = 조립된 모양, ref = 놓는 자리의 기준 (기본 각도로 조립한 모양: 각도를 바꿔도 자리가 밀리지 않는다)
   return { M, c, q, lo: cur.lo, hi: cur.hi, ref, low: cur.low };   // 지금 모양의 가장 낮은 점이 바닥에 닿는다
 }
+/* 접힌 등: 축이 안쪽으로 들어간 접는 선에서는 두 면의 바깥 모서리가 종이 두께만큼 벌어진다. 그 사이를 인쇄면이 둥글게 감싸 잇는다 */
+function foldCaps(M) {
+  for (const h of S.struct.hinges) {
+    const o = faceObjs.get(h.child), mp = M.get(h.parent), mc = M.get(h.child); if (!o || !mp || !mc) continue;
+    const e = m4mulL(m4invRigid(mp), mc), deg = Math.acos(Math.max(-1, Math.min(1, e[10]))) / D2R, inward = h.weld ? 0 : (S.over.get(h.id) ?? S.auto.get(h.id) ?? 0) > 0, r = inward ? foldRad(deg) : 0;
+    if (!r) { if (o.cap) o.cap.visible = o.capEnd.visible = false; continue; }
+    if (!o.cap) { o.cap = new THREE.Mesh(new THREE.BufferGeometry(), matFront); o.capEnd = new THREE.Mesh(new THREE.BufferGeometry(), matEdge); for (const m of [o.cap, o.capEnd]) { m.matrixAutoUpdate = false; m.frustumCulled = false; m.receiveShadow = true; model.add(m); } o.capKey = ''; }
+    o.cap.visible = o.capEnd.visible = true; o.cap.matrix.fromArray(mp); o.capEnd.matrix.fromArray(mp); o.cap.renderOrder = o.capEnd.renderOrder = ppOn() ? 5.35 : 0;
+    const key = r.toFixed(3) + '/' + deg.toFixed(2); if (key === o.capKey) continue; o.capKey = key;
+    const L = Math.hypot(h.p1[0] - h.p0[0], h.p1[1] - h.p0[1]) || 1, d = [(h.p1[0] - h.p0[0]) / L, (h.p1[1] - h.p0[1]) / L], f = S.struct.faces.find((x) => x.id === h.child);
+    let u = [d[1], -d[0]]; if (f && (f.center[0] - h.p0[0]) * u[0] + (f.center[1] - h.p0[1]) * u[1] < 0) u = [-u[0], -u[1]];   // 부모 면에서 자식 면 쪽
+    const N = 10, a = deg * D2R, pos = [], nrm = [], uv = [], uv2 = [], uv3 = [], ep = [], en = [], eu = [], flip = d[0] * u[1] - d[1] * u[0] < 0;   // flip: 삼각형이 바깥을 보게
+    const at = (p, th) => [p[0] + u[0] * r * Math.sin(th), p[1] + u[1] * r * Math.sin(th), r * Math.cos(th) - r], sb = S.struct.bbox;
+    for (let i = 0; i < N; i++) {
+      const t0 = (a * i) / N, t1 = (a * (i + 1)) / N, off = i < N / 2 ? -0.8 : 0.8, V = [[h.p0, t0], [h.p1, t0], [h.p1, t1], [h.p0, t0], [h.p1, t1], [h.p0, t1]]; if (flip) { V.reverse(); }
+      for (const [p, th] of V) { pos.push(...at(p, th)); nrm.push(u[0] * Math.sin(th), u[1] * Math.sin(th), Math.cos(th)); const q = S.uv(p[0] + u[0] * off, p[1] + u[1] * off); uv.push(q[0], q[1]); uv2.push(q[0], q[1]); uv3.push(1 - (p[0] - sb.minX) / (sb.maxX - sb.minX || 1), (p[1] - sb.minY) / (sb.maxY - sb.minY || 1)); }   // 접는 선에 그려진 칼선이 묻지 않게 양쪽 면에서 조금 들어온 자리의 색
+      for (const [p, s] of [[h.p0, -1], [h.p1, 1]]) { ep.push(p[0], p[1], -r, ...at(p, t0), ...at(p, t1)); for (let k = 0; k < 3; k++) en.push(d[0] * s, d[1] * s, 0); eu.push(0, 0, 0, 1, 0.1, 1); }
+    }
+    const set = (g, o2) => { for (const [k, v, n] of o2) g.setAttribute(k, new THREE.Float32BufferAttribute(v, n)); g.boundingSphere = null; };
+    set(o.cap.geometry, [['position', pos, 3], ['normal', nrm, 3], ['uv', uv, 2], ['uv2', uv2, 2], ['uv3', uv3, 2]]); set(o.capEnd.geometry, [['position', ep, 3], ['normal', en, 3], ['uv', eu, 2]]);
+  }
+}
 function updateFold() {
   if (!S.struct || !S.struct.faces.length) return;
   if (refreshSeal()) { buildMeshes(); for (const L of S.labels) refreshWrap(L); }   // 모서리 맞춤이 달라졌다 (조립 ↔ 펼침, 접는 각도)
@@ -2877,6 +2954,7 @@ function updateFold() {
     o.back.matrix.fromArray(m).multiply(T.makeTranslation(0, 0, -t));      // 뒷면은 종이 두께만큼 안쪽에
     if (o.wall) o.wall.matrix.fromArray(m);
   }
+  foldCaps(wb.M);
   S.labels.forEach((L, i) => { // 라벨은 표면 바로 위에. 나중에 올린 라벨이 조금 더 위
     if (!L.rt) return; const lf = labelLift(L) + i * 0.03;
     for (const [id, me] of L.rt.meshes) { me.visible = !L.off; const m = wb.M.get(id); if (m) me.matrix.fromArray(m).multiply(T.makeTranslation(0, 0, lf)); }
@@ -3839,8 +3917,8 @@ function renderLayerUI() { renderImgList(); }   // 파일의 레이어도 이미
 function layerRows(ly, i) { // 파일 레이어 한 줄. 후가공이면 누를 때 펼쳐지는 옵션 줄이 따라온다
   const id = 'layer-role-' + i, sheetRoles = [['inside', '안쪽면 인쇄'], ...LAYER_ROLES.filter((r) => FINISH[r[0]] || r[0] === 'off')];
   const spec = FINISH[ly.role], open = !!spec && S.layerOpen === ly;
-  const row = el('div', { class: 'row lrow' + (spec ? ' has-opts' : '') + (open ? ' open' : '') }, el('label', { class: 'name', for: id, text: ly.name }), selectEl(id, ly.page ? sheetRoles : LAYER_ROLES, ly.role, (v) => { ly.role = v; if (FINISH[v] && FINISH[v].color) ly.color = FINISH[v].color; S.layerOpen = FINISH[v] ? ly : null; rebuild(true); }));
-  if (ly.page) row.title = '이 파일의 다른 대지(쪽)입니다. 안쪽면 인쇄나 후가공 면적으로 쓸 수 있습니다.';
+  const row = el('div', { class: 'row lrow' + (spec ? ' has-opts' : '') + (open ? ' open' : '') }, el('label', { class: 'name', for: id, text: ly.name }), selectEl(id, ly.page ? (ly.plate ? sheetRoles.slice(1) : sheetRoles) : LAYER_ROLES, ly.role, (v) => { ly.role = v; if (FINISH[v] && FINISH[v].color) ly.color = FINISH[v].color; S.layerOpen = FINISH[v] ? ly : null; rebuild(true); }));
+  if (ly.plate) row.title = '나란히 그려 둔 후가공판에서 이 색으로 칠한 자리입니다. 어떤 후가공인지 고르세요.'; else if (ly.page) row.title = '이 파일의 다른 대지(쪽)입니다. 안쪽면 인쇄나 후가공 면적으로 쓸 수 있습니다.';
   row.addEventListener('click', () => openLayer(spec ? ly : null, row));
   if (!spec) return [row];
   const sub = el('div', { class: 'item' }); sub.hidden = !open; row._sub = sub;
@@ -4350,7 +4428,7 @@ function printPreviewUrl() { // 미리 보기용으로 줄인 원본 인쇄
 function renderImgList() {
   const box = $('img-list'); box.textContent = '';
   const all = fileLayers(), idx = new Map(all.map((ly, i) => [ly, i])), fin = all.filter((ly) => FINISH[ly.role]);
-  $('layer-note').textContent = [all.length ? `${S.layers.length}개` + (S.sheets.length ? ` · 대지 ${S.sheets.length}개` : '') : '', S.imgs.length ? `이미지 ${S.imgs.length}개` : ''].filter(Boolean).join(' · ');
+  $('layer-note').textContent = [all.length ? (S.layers.length ? `${S.layers.length}개` : '후가공판') + (S.sheets.some((x) => !x.plate) ? ` · 대지 ${S.sheets.filter((x) => !x.plate).length}개` : '') : '', S.imgs.length ? `이미지 ${S.imgs.length}개` : ''].filter(Boolean).join(' · ');
   const row = (cls, i, html) => { const r = document.createElement('div'); r.className = 'irow' + cls; r.dataset.i = i; r.innerHTML = html; box.append(r); return r; };
   const fp = finAt();
   for (let i = S.imgs.length - 1; i >= -1; i--) { // 위에 있는 이미지가 목록에서도 위
@@ -4371,7 +4449,7 @@ function renderImgList() {
   if (S.printCanvas) row(' base' + (S.printOff ? ' off' : ''), 'base', `<button type="button" data-a="vis" title="${S.printOff ? '보이기' : '숨기기'}">${S.printOff ? EYE_OFF_SVG : EYE_SVG}</button><span class="nm">원본 인쇄</span>`);
   for (const ly of all) if (!FINISH[ly.role]) box.append(...layerRows(ly, idx.get(ly)));
   if (S.example && !S.imgs.length) box.append(el('p', { class: 'hint', text: '파일을 올리면 레이어가 여기에 나옵니다. 후가공할 면적을 레이어로 따로 그려 두고 이름에 금박·은박·형압·유광·무광 등을 넣으면 자동으로 맞춥니다.' }));
-  else if (!S.example && !all.length) box.append(el('p', { class: 'hint', text: '레이어 정보가 없는 파일입니다. 마젠타·시안처럼 선명한 색 선을 칼선으로 읽었습니다.' }));
+  else if (!S.example && !all.length) box.append(el('p', { class: 'hint', text: '레이어 정보가 없는 파일이라 전개도 모양이 되는 선을 찾아 칼선으로 읽었습니다.' }));
 }
 { // 인쇄 이미지 목록: 누르기·끌어서 순서 바꾸기·설정
   const box = $('img-list'), rowOf = (e) => { const r = e.target.closest && e.target.closest('.irow, .fgrp'); return r && box.contains(r) ? r : null; };
@@ -4469,6 +4547,7 @@ function guessLayerRole(name) {
   if (/사양|스펙|spec|정보|info|작업 ?지시|지시서|치수|dimension|메모|memo|가이드|guide|돔보|재단 ?표시|crop|trim ?mark|참고|안내/.test(n)) return 'off';
   if (/^\s*(백|화이트|white)\s*(인쇄|잉크|ink|판)?\s*$/.test(n)) return 'off';   // 백(화이트) 인쇄판은 자리 표시용 색으로 그려져 있어 인쇄면에 섞지 않는다
   if (/에칭|etch/.test(n)) return 'gloss';   // 인쇄사양 표·치수선은 상자에 찍지 않는다
+  if (/홀로|홀박|holo/.test(n)) return 'holo';
   if (/로즈/.test(n)) return 'rose';
   if (/은박|silver|실버/.test(n)) return 'silver';
   if (/금박|gold|골드/.test(n)) return 'gold';
@@ -4490,8 +4569,8 @@ async function readLayers(doc) {
 }
 function pageHasTwin(pg, layers) { // 어림으로: 이 대지에 같은 모양의 전개도가 둘 있는지 (있으면 '양면 인쇄'를 켜 둔 채로 보여 준다)
   try {
-    const ids = layers.filter((l) => l.role === 'dieline').map((l) => l.id), vivid = (x) => { const mx = Math.max(...x.rgb), mn = Math.min(...x.rgb); return mx > 0 && (mx - mn) / mx > 0.7; };
-    let strokes = ids.length ? pg.strokes.filter((x) => ids.includes(x.layer)) : layers.length ? pg.strokes : pg.strokes.filter(vivid); if (strokes.length < 4) strokes = pg.strokes;
+    const ids = layers.filter((l) => l.role === 'dieline').map((l) => l.id);
+    let strokes = ids.length ? pg.strokes.filter((x) => ids.includes(x.layer)) : layers.length ? pg.strokes : autoStrokes(pg); if (strokes.length < 4) strokes = pg.strokes;
     const lines = strokes.flatMap((x) => x.polylines.map((q) => ({ pts: q, role: 'cut' }))); if (lines.length < 8 || lines.length > 20000) return false;
     const st = buildStructure(lines, { gapTol: 1 / PT2MM, auto: true }); return !!(st.bbox && compTwin(st, pg.num));
   } catch (e) { return false; }
@@ -4570,7 +4649,7 @@ async function loadFile(file, added, opt) {   // added: 상자를 하나 더 만
     if (opt && opt.pre) docKeep(doc);
     docDrop(S.doc);
     S.seq.steps = null; seqUI.active = -1;
-    Object.assign(S, { example: false, doc, fileName: file.name, pages, layers, colorUser: new Map(), over: new Map(), dir: new Map(), sink: new Map(), bulge: new Map(), sel: null, uv: null, texBox: '', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', sheets: [], twin: null, flip: false, inMirror: false, outMirror: false, insideCanvas: null, uvIn: null, mainPage: pick ? pick.main : 0, noTwin: !!pick && !pick.auto, onlyPage: !!(pick && pick.only) });
+    Object.assign(S, { example: false, doc, fileName: file.name, pages, layers, colorUser: new Map(), over: new Map(), dir: new Map(), sink: new Map(), bulge: new Map(), sel: null, uv: null, texBox: '', lineModeUser: null, edits: [], adds: [], moves: [], editUndo: [], imgs: [], imgUndo: [], printOff: false, finPos: null, rootAt: null, rootTried: false, noLayerAll: false, pickedLayer: '', sheets: [], plate: null, twin: null, flip: false, inMirror: false, outMirror: false, insideCanvas: null, uvIn: null, mainPage: pick ? pick.main : 0, noTwin: !!pick && !pick.auto, onlyPage: !!(pick && pick.only) });
     S.inside.auto = true;
     const picked = autoPickDieline(layers, pages); if (picked) S.pickedLayer = picked.name;
     S.sheets = S.onlyPage ? [] : extraSheets(layers, pages);
@@ -4643,21 +4722,32 @@ function withFills(pg, real, layerIds, keep) { // 진짜 선이 거의 없는 �
   let add = layerIds.flatMap((id) => fillStrokes(pg, id)); if (keep) add = add.filter(keep); if (!add.length) return real;
   const a = strokeLen(real), b = strokeLen(add); return a < 0.25 * (a + b) ? real.concat(add) : real;
 }
+const vividLine = (x) => { const mx = Math.max(...x.rgb), mn = Math.min(...x.rgb); return mx > 0 && (mx - mn) / mx > 0.7; };
+function autoStrokes(pg) { // 레이어가 없는 파일에서 칼선 고르기
+  if (pg._auto !== undefined) return pg._auto;
+  const linesOf = (c) => c.flatMap((st) => st.polylines.map((q) => ({ pts: q, role: 'cut' })));
+  const measure = (c) => { const L = linesOf(c); if (L.length < 4 || L.length > 20000) return null; const st = buildStructure(L, { gapTol: 1 / PT2MM, auto: true }); return { c, area: st.faces.reduce((a, f) => a + f.area, 0), box: st.faces.length >= 5 && st.hinges.filter((h) => !h.weld).length >= 4 }; };   // box = 접어서 상자가 될 만한 전개도
+  // ① 색 있는 진짜 선과, 색별로 묶은 '면으로 깬 선' 가운데 닫힌 면이 가장 넓게 나오는 쪽
+  const cands = [pg.strokes.filter(vividLine)], byCol = new Map();
+  for (const st of fillStrokes(pg, null)) { if (!vividLine(st)) continue; const ck = colorKey(st.rgb); if (!byCol.has(ck)) byCol.set(ck, []); byCol.get(ck).push(st); }
+  for (const grp of byCol.values()) if (grp.length >= 4) cands.push(grp);
+  let best = null; for (const c of cands) { const m = measure(c); if (m && (!best || m.area > best.area)) best = m; }
+  // ② 먹·회색 선: 칼선은 같은 색·같은 굵기로 그려지므로 색과 굵기로 묶어 본다 (사양표·글자 테두리와 갈린다). 색 있는 선이 상자가 안 되거나 훨씬 작을 때만 쓴다
+  const grey = new Map(); let gb = null;
+  for (const st of pg.strokes) { if (vividLine(st) || Math.min(...st.rgb) > 237) continue; const k = colorKey(st.rgb) + '/' + (st.lw || 0).toFixed(2); if (!grey.has(k)) grey.set(k, []); grey.get(k).push(st); }
+  const groups = [...grey.values()]; if (groups.length > 1) groups.push(groups.flat());   // 칼선과 접는선의 굵기가 다른 파일: 모두 합친 것도 본다
+  for (const c of groups) { const m = measure(c); if (m && m.box && (!gb || m.area > gb.area * 1.02)) gb = m; }
+  pg._plain = null; const useGrey = gb && (!best || !best.box || gb.area > best.area * 1.5);
+  if (useGrey) { pg._plain = new Map(); for (const st of gb.c) pg._plain.set(colorKey(st.rgb) + '/' + (st.lw || 0).toFixed(2), [colorKey(st.rgb), st.lw || 0]); }   // 인쇄면을 그릴 때 뺄 칼선 (색, 굵기)
+  pg._auto = gb && (!best || !best.box || gb.area > best.area * 1.5) ? gb.c : best ? best.c : cands[0];
+  return pg._auto;
+}
 function dielineStrokes(pg) {
   const ids = new Set(S.layers.filter((l) => l.role === 'dieline').map((l) => l.id));
   if (ids.size) return withFills(pg, pg.strokes.filter((s) => ids.has(s.layer)), [...ids]);
   if (S.layers.length) return [];
   if (S.noLayerAll) return withFills(pg, pg.strokes, [null]);   // 레이어가 없는 파일에서 색 있는 선만으로 안 될 때는 모든 선을 본다
-  const vivid = (s) => { const mx = Math.max(...s.rgb), mn = Math.min(...s.rgb); return mx > 0 && (mx - mn) / mx > 0.7; };
-  if (pg._auto === undefined) { // 레이어가 없는 파일: 색 있는 진짜 선과, 색별로 묶은 '면으로 깬 선' 가운데 닫힌 면이 가장 넓게 나오는 쪽을 칼선으로 본다
-    const cands = [pg.strokes.filter(vivid)], byCol = new Map();
-    for (const st of fillStrokes(pg, null)) { if (!vivid(st)) continue; const ck = colorKey(st.rgb); if (!byCol.has(ck)) byCol.set(ck, []); byCol.get(ck).push(st); }
-    for (const grp of byCol.values()) if (grp.length >= 4) cands.push(grp);
-    let best = null;
-    if (cands.length > 1) for (const c of cands) { const lines = c.flatMap((st) => st.polylines.map((q) => ({ pts: q, role: 'cut' }))); if (lines.length < 4 || lines.length > 20000) continue; const area = buildStructure(lines, { gapTol: 1 / PT2MM, auto: true }).faces.reduce((a, f) => a + f.area, 0); if (!best || area > best.area) best = { area, c }; }
-    pg._auto = best ? best.c : cands[0];
-  }
-  return pg._auto;
+  return autoStrokes(pg);
 }
 function pickPage(role) { // 해당 역할의 내용이 가장 많은 쪽. 대지를 골라 불러왔으면 그 대지부터 본다
   const ids = S.layers.filter((l) => l.role === role).map((l) => l.id);
@@ -4678,7 +4768,13 @@ async function renderLayers(doc, layers, pageNum, ids, bbox, maxPx) { // ids: �
   const vp = page.getViewport({ scale, offsetX: -x0 * scale, offsetY: -y0 * scale });
   const occ = await doc.getOptionalContentConfig();
   if (layers.length) for (const l of layers) occ.setVisibility(l.id, ids.has(l.id));
-  await page.render({ canvasContext: c.getContext('2d'), viewport: vp, optionalContentConfigPromise: Promise.resolve(occ), background: '#ffffff' }).promise;
+  const cx = c.getContext('2d'), src = S.pages[pageNum - 1], plain = !layers.length && src && src._plain ? [...src._plain.values()] : null;
+  if (plain) { // 칼선이 인쇄와 한 레이어에 섞여 있는 파일: 칼선으로 읽은 색·굵기의 선은 상자에 찍히지 않게 건너뛴다
+    const P = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'lineWidth'), put = CanvasRenderingContext2D.prototype.stroke; let w1 = 0, w2 = 0;
+    Object.defineProperty(cx, 'lineWidth', { configurable: true, get() { return P.get.call(cx); }, set(v) { w2 = w1; w1 = v; P.set.call(cx, v); } });
+    cx.stroke = function (...a) { const k = String(cx.strokeStyle).toLowerCase(); if (plain.some(([hex, lw]) => hex === k && (Math.abs(w1 - lw) < lw * 0.04 + 1e-3 || Math.abs(w2 - lw) < lw * 0.04 + 1e-3))) return; return put.apply(cx, a); };
+  }
+  await page.render({ canvasContext: cx, viewport: vp, optionalContentConfigPromise: Promise.resolve(occ), background: '#ffffff' }).promise;
   return { canvas: c, uv: (x, y) => { const p = base.convertToViewportPoint(x, y); return [(p[0] - x0) / w, 1 - (p[1] - y0) / h]; } };
 }
 
@@ -4704,6 +4800,31 @@ function compTwin(st, page) { // 같은 대지에 놓인 짝
   const mb = edgeBox(main); let best = null;
   for (const g of groups.values()) { const m = matchT(main, mb, g, edgeBox(g)); if (m && m.score >= 0.7 && (!best || m.score > best.score)) best = m; }
   return best && { kind: 'comp', page, T: best.T, score: best.score };
+}
+/* 후가공판: 인쇄용 옆에 같은 방향으로 한 벌 더 놓고, 후가공마다 다른 색(별색)으로 칠해 둔 전개도. 안쪽면 인쇄는 좌우가 뒤집혀 놓이고 색이 다양하므로 갈린다 */
+function plateColors(c) { // 넓게 칠해진 색들 [{rgb, part}]과, 그 색들이 차지하는 비율
+  const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, bin = new Map(); let n = 0;
+  for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 3 << 10) | (d[i + 1] >> 3 << 5) | (d[i + 2] >> 3); let b = bin.get(k); if (!b) bin.set(k, (b = [0, 0, 0, 0])); b[0]++; b[1] += d[i]; b[2] += d[i + 1]; b[3] += d[i + 2]; n++; }
+  const L = []; for (const b of [...bin.values()].sort((p, q) => q[0] - p[0])) { const rgb = [b[1] / b[0], b[2] / b[0], b[3] / b[0]], g = L.find((x) => Math.hypot(x.rgb[0] - rgb[0], x.rgb[1] - rgb[1], x.rgb[2] - rgb[2]) < 40); if (g) g.n += b[0]; else L.push({ rgb, n: b[0] }); }
+  const cand = L.filter((x) => Math.max(...x.rgb) - Math.min(...x.rgb) > 60 && x.n > n * 0.004), paint = [];
+  for (const x of cand) { // 칼선·글자 가장자리에서 더 넓은 색과 검정·흰색(또는 다른 색)이 섞여 생긴 색은 뺀다
+    const mixed = paint.some((p) => [[45, 47, 53], [0, 0, 0], [255, 255, 255], ...paint.filter((q) => q !== p).map((q) => q.rgb)].some((q) => { const v = [0, 1, 2].map((k) => q[k] - p.rgb[k]), l2 = v.reduce((a, t) => a + t * t, 0) || 1, t = Math.max(0, Math.min(1, v.reduce((a, t, k) => a + t * (x.rgb[k] - p.rgb[k]), 0) / l2)); return Math.hypot(...[0, 1, 2].map((k) => p.rgb[k] + v[k] * t - x.rgb[k])) < 26; }));
+    if (!mixed) paint.push(x);
+  }
+  const top = L.slice(0, 3).reduce((a, x) => a + x.n, 0);
+  return { paint: paint.map((x) => ({ rgb: x.rgb.map(Math.round), part: x.n / n })), flat: top / n };
+}
+async function findPlate(st, tw) { // 두 벌 가운데 하나가 후가공판이면 { T, root, colors }
+  if (tw.T.mirror) return false; const b = st.bbox, ids = new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), T = tw.T, b2 = { minX: b.minX + T.dx, maxX: b.maxX + T.dx, minY: b.minY + T.dy, maxY: b.maxY + T.dy };
+  const A = plateColors((await renderLayers(S.doc, S.layers, tw.page, ids, b, 700)).canvas), B = plateColors((await renderLayers(S.doc, S.layers, tw.page, ids, b2, 700)).canvas), is = (x) => x.flat > 0.96 && x.paint.length >= 1 && x.paint.length <= 5;
+  if (is(A) === is(B)) return false; const root = st.faces.find((f) => f.id === st.rootId) || st.faces[0], c = root.center;
+  return is(B) ? { T, root: c.slice(), colors: B.paint } : { T: inverseT(T), root: applyT(T, c[0], c[1]), colors: A.paint };
+}
+const hueName = (c) => { const [r, g, b] = c, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b) || 1; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360; return h < 18 || h >= 345 ? '빨강' : h < 42 ? '주황' : h < 72 ? '노랑' : h < 165 ? '초록' : h < 212 ? '하늘' : h < 262 ? '파랑' : h < 295 ? '보라' : '분홍'; };
+function colorCoverage(canvas, rgb) { // 그 색으로 칠해진 만큼 (0~255). 가장자리의 섞인 색은 섞인 만큼
+  const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data, cov = new Uint8Array(canvas.width * canvas.height);
+  for (let i = 0, p = 0; p < cov.length; i += 4, p++) { const e = Math.hypot(d[i] - rgb[0], d[i + 1] - rgb[1], d[i + 2] - rgb[2]); cov[p] = Math.max(0, Math.min(255, 255 * (1.25 - e / 110))); }
+  return { cov, w: canvas.width, h: canvas.height };
 }
 function pageTwin(st, other) { // 다른 대지에 놓인 짝
   const main = st.allEdges.filter((e) => e.state === 'ok' && e.main), om = other.allEdges.filter((e) => e.state === 'ok' && e.main);
@@ -4793,13 +4914,23 @@ async function rebuild(textures, refit, soft) {
   const auto = S.lineMode === 'auto';
   const linesOf = (strokes) => { const out = []; for (const s of strokes) { const c = roles.get(colorKey(s.rgb) + (s.dashed ? 'd' : '')), r = c ? c.role : guessLineRole(s.rgb, s.dashed); if (r !== 'ignore') for (const p of s.polylines) out.push({ pts: p, role: auto ? 'cut' : r }); } return out; };
   const bopts = { gapTol: (+$('gap').value || 0) / PT2MM, auto, overrides: S.edits, moves: S.moves };
+  if (S.plate) bopts.rootPoint = S.plate.root;
   if (S.rootAt) bopts.rootPoint = S.rootAt;   // 인쇄 내용으로 고른 정면
   const mainLines = () => (dl ? linesOf(dl.st).concat(S.adds.map((o) => ({ pts: [[o.ax, o.ay], [o.bx, o.by]], role: auto ? 'cut' : o.role, keep: true }))) : []);   // 선 고치기에서 직접 이은 선을 보탠다
   S._dbg = { lines: mainLines(), bopts };
   let st = buildStructure(mainLines(), bopts);
   /* 양면 인쇄 찾기: ① 같은 대지에 좌우가 뒤집힌 전개도가 하나 더 있는 경우 ② 다른 대지(쪽)에 안쪽면을 그려 둔 경우 */
-  let twin = st.bbox && dl && !S.noTwin ? compTwin(st, dl.pg.num) : null, outPage = null;
+  let twin = st.bbox && dl && !S.noTwin && !S.plate ? compTwin(st, dl.pg.num) : null, outPage = null;
+  if (twin && S.plate === null) { // 처음 한 번: 나란히 놓인 한 벌이 안쪽면이 아니라 후가공판인지 본다
+    let P = false; try { P = await findPlate(st, twin); } catch (err) { console.error(err); } if (token !== S.token) return; S.plate = P;
+    if (P) {
+      const big = P.colors.reduce((a, c) => (c.part > a.part ? c : a));
+      S.sheets.push(...P.colors.map((c) => { const role = c === big && c.part > 0.5 ? 'matte' : 'holo'; return { plate: true, page: twin.page, rgb: c.rgb, name: '후가공판 · ' + hueName(c.rgb), from: '', role, color: FINISH[role].color || '#eebe60', opacity: 100, blend: 'normal', emboss: 'none' }; }));   // 바탕을 다 덮은 색은 라미(무광), 부분에만 있는 색은 박으로 둔다. 레이어 목록에서 바꿀 수 있다
+      twin = null; bopts.rootPoint = P.root; S._dbg = { lines: mainLines(), bopts }; st = buildStructure(mainLines(), bopts);
+    }
+  }
   if (!twin && st.bbox) for (const sh of S.sheets) {
+    if (sh.plate) continue;
     if (!sh.checked) { // 처음 한 번: 그 쪽의 전개도가 뒤집힌 모양이면 안쪽면으로 본다
       sh.checked = true;
       const ds = dielineStrokes(S.pages[sh.page - 1]), t = ds.length ? pageTwin(st, buildStructure(linesOf(ds), { gapTol: bopts.gapTol, auto })) : null;
@@ -4865,9 +4996,14 @@ async function rebuild(textures, refit, soft) {
         const r = await renderLayers(S.doc, S.layers, pg.num, new Set([l.id]), b, Math.min(2048, maxTex));
         S.finishes.push({ set: l, ...coverageOf(r.canvas) }); if (!S.uv) S.uv = r.uv;
       }
+      let plateImg = null;
       for (const sh of S.sheets) { // 다른 대지에 그려 둔 후가공
         if (!FINISH[sh.role] || sh.page > S.pages.length) continue;
         await busy(`후가공 입히는 중… (${sh.name})`);
+        if (sh.plate) { // 나란히 놓인 후가공판에서 그 색만 떠 온다
+          const T = S.plate.T, r = plateImg || (plateImg = await renderLayers(S.doc, S.layers, sh.page, new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), { minX: b.minX + T.dx, maxX: b.maxX + T.dx, minY: b.minY + T.dy, maxY: b.maxY + T.dy }, Math.min(2048, maxTex)));
+          S.finishes.push({ set: sh, ...colorCoverage(r.canvas, sh.rgb) }); if (!S.uv) S.uv = plainUv; continue;
+        }
         const r = await renderLayers(S.doc, S.layers, sh.page, new Set(S.layers.filter((l) => l.role === 'print').map((l) => l.id)), b, Math.min(2048, maxTex));
         S.finishes.push({ set: sh, ...coverageOf(r.canvas) }); if (!S.uv) S.uv = r.uv;
       }
@@ -4943,7 +5079,7 @@ function boxDispose(b) { // 고르지 않은 상자를 화면과 메모리에서
   const st = b.S || {}, g = b.g;
   scene.remove(g.poseGroup); g.poseGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
   for (const L of st.labels || []) if (L.rt && L.rt.mat) { if (L.rt.mat.map) L.rt.mat.map.dispose(); L.rt.mat.dispose(); }
-  for (const m of [g.matFront, g.matBack, g.matEdge, g.matLabel]) { for (const k of ['map', 'roughnessMap', 'bumpMap']) if (m[k]) m[k].dispose(); m.dispose(); }
+  for (const m of [g.matFront, g.matBack, g.matEdge, g.matLabel]) { for (const k of ['map', 'roughnessMap', 'bumpMap']) if (m[k]) m[k].dispose(); if (m.userData.holo && m.userData.holo.map.value) m.userData.holo.map.value.dispose(); m.dispose(); }
   g.bevelTex.dispose(); docDrop(st.doc);
 }
 function syncBoxVis() { // 숨긴 상자는 그리지 않는다 (그림자도 빠진다). 옵션 창의 눈 단추와 선택 테두리(숨긴 상자는 점선)도 맞춘다
