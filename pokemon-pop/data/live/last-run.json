@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-25T00:28:56+09:00",
+  "ranAt": "2026-12-25T06:05:05+09:00",
   "stats": {
     "asOf": "2026-12-25",
-    "asOfIso": "2026-12-25T00:28:56+09:00",
+    "asOfIso": "2026-12-25T06:05:05+09:00",
     "cardsTotal": 4941,
     "cardsLive": 2443,
     "skippedTierC": 2498,
@@ -15,7 +15,7 @@
       "C": 2626
     },
     "ebayPricesRestored": 2864,
-    "brgPopsRestored": 2752,
+    "brgPopsRestored": 2761,
     "psaPopsRestored": 2240,
     "brg": {
       "brgEnabled": true,
@@ -690,15 +690,15 @@
         "all": {
           "ebayEnabled": true,
           "jobsPlanned": 50,
-          "jobsOk": 3,
-          "jobsEmpty": 47,
+          "jobsOk": 2,
+          "jobsEmpty": 48,
           "jobsFailed": 0,
           "dryRun": false
         }
       },
       "jobsPlanned": 50,
-      "jobsOk": 3,
-      "jobsEmpty": 47,
+      "jobsOk": 2,
+      "jobsEmpty": 48,
       "jobsFailed": 0
     },
     "liveSource": "eBay+seed+BRG"
